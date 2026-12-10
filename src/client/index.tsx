@@ -11,6 +11,13 @@
  * - the **wide canvas** in `main`, keyed by a panel id, which is what
  *   `ctx.layout.selectPanel` swaps the centre column to.
  *
+ * Every registration supplies an `inject` factory. That is not optional
+ * decoration: the slot runtime hands a component exactly the props that
+ * factory returns (plus the framework shares), so a registration without one
+ * gives the component no business face at all. The first version omitted it and
+ * read `props.hooks.tabInfo`, which threw on an undefined `hooks` and blanked
+ * the whole right-sidebar pane.
+ *
  * The dictionaries are registered through the shared locale service, so the
  * plugin follows the GUI language without a reload. The module imports nothing
  * but `react` from the browser module table; every relative import is bundled
@@ -20,7 +27,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createApi } from './api.js'
 import type { ClientApi } from './api.js'
-import type { ClientContext, Disposer, UseSidebarRightTabInfo } from './contracts.js'
+import type {
+  ClientContext,
+  Disposer,
+  TabInfoFactory,
+  UseSidebarRightTabInfo,
+  WorkspaceSelector,
+} from './contracts.js'
 import { Canvas } from './canvas.jsx'
 import { useEditor } from './editor.js'
 import { LibraryPanel, type LibraryContext } from './library.jsx'
@@ -63,19 +76,7 @@ function registerDictionaries(ctx: ClientContext): Disposer | undefined {
  */
 interface SessionStandard {
   readonly sessionId: string
-  readonly useWorkspaces: (selector: (state: {
-    readonly items: readonly { readonly workspaceId: string; readonly sessionIds: readonly string[] }[]
-  }) => string | undefined) => string | undefined
-}
-
-/** The props a right-sidebar tab body receives. */
-interface TabBodyProps extends SessionStandard {
-  readonly hooks: { readonly tabInfo: (standard: unknown, context: unknown) => UseSidebarRightTabInfo }
-}
-
-/** The props an assistant-actions entry receives. */
-interface AssistantActionProps extends SessionStandard {
-  readonly messageId: string
+  readonly useWorkspaces: WorkspaceSelector
 }
 
 export function apply(ctx: ClientContext): void {
@@ -117,21 +118,32 @@ export function apply(ctx: ClientContext): void {
     'skillre-mind-map tab type',
   )
 
-  // Stage two: the library body, keyed by the type's own id.
+  // Stage two: the library body, keyed by the type's own id. `children` declares
+  // the tab-info hook the body reads; `inject` supplies this plugin's own face.
   ctx.effect(
     () =>
       ctx.slots.inject(TAB_SLOT, () =>
-        ctx.slots.register({ name: TAB_SLOT, key: TAB_TYPE_ID }, (props: TabBodyProps) => (
-          <LibraryHost
-            api={api}
-            t={t}
-            locale={ctx.locale}
-            sessionId={props.sessionId}
-            useWorkspaces={props.useWorkspaces}
-            selectPanel={(panelId) => { ctx.layout.selectPanel(panelId) }}
-            useTabInfo={props.hooks.tabInfo as unknown as UseSidebarRightTabInfo}
-          />
-        )),
+        ctx.slots.register(
+          {
+            name: TAB_SLOT,
+            key: TAB_TYPE_ID,
+            inject: (sessionId: string) => ({ sessionId }),
+          },
+          (props: SessionStandard & { readonly hooks?: { readonly tabInfo?: TabInfoFactory } }) => (
+            <LibraryHost
+              api={api}
+              t={t}
+              locale={ctx.locale}
+              sessionId={props.sessionId}
+              useWorkspaces={props.useWorkspaces}
+              selectPanel={(panelId) => { ctx.layout.selectPanel(panelId) }}
+              // The library reads nothing from tab info today, so a registration
+              // whose hook context is missing must still paint. Reading it
+              // eagerly is what blanked the pane in 0.1.0.
+              useTabInfo={(props.hooks?.tabInfo ?? (() => undefined)) as unknown as UseSidebarRightTabInfo}
+            />
+          ),
+        ),
       ),
     'skillre-mind-map library body',
   )
@@ -141,43 +153,55 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(
     () =>
       ctx.slots.inject(ASSISTANT_ACTIONS_SLOT, () =>
-        ctx.slots.register({ name: ASSISTANT_ACTIONS_SLOT, id: 'mind-map', order: 40 }, (props: AssistantActionProps) => (
-          <ReplyAction
-            messageId={props.messageId}
-            sessionId={props.sessionId}
-            workspaceId={props.useWorkspaces((state) =>
-              state.items.find((item) => item.sessionIds.includes(props.sessionId))?.workspaceId,
-            )}
-            api={api}
-            t={t}
-            locale={ctx.locale}
-            openCreated={(workspaceId, mapId, sessionId) => {
-              openMapInCanvas({
-                selectPanel: (panelId) => { ctx.layout.selectPanel(panelId) },
-                workspaceId,
-                mapId,
-                sessionId,
-              })
-            }}
-          />
-        )),
+        ctx.slots.register(
+          {
+            name: ASSISTANT_ACTIONS_SLOT,
+            id: 'mind-map',
+            order: 40,
+            inject: (sessionId: string) => ({ sessionId }),
+          },
+          (props: SessionStandard & { readonly messageId: string }) => (
+            <ReplyAction
+              messageId={props.messageId}
+              sessionId={props.sessionId}
+              workspaceId={props.useWorkspaces((state) =>
+                state.items.find((item) => item.sessionIds.includes(props.sessionId))?.workspaceId,
+              )}
+              api={api}
+              t={t}
+              locale={ctx.locale}
+              openCreated={(workspaceId, mapId, sessionId) => {
+                openMapInCanvas({
+                  selectPanel: (panelId) => { ctx.layout.selectPanel(panelId) },
+                  workspaceId,
+                  mapId,
+                  sessionId,
+                })
+              }}
+            />
+          ),
+        ),
       ),
     'skillre-mind-map reply import',
   )
 
-  // The wide canvas, selected through `ctx.layout.selectPanel`.
+  // The wide canvas, selected through `ctx.layout.selectPanel`. A root-scoped
+  // slot, so its inject factory takes no session.
   ctx.effect(
     () =>
       ctx.slots.inject(MAIN_SLOT, () =>
-        ctx.slots.register({ name: MAIN_SLOT, key: PANEL_KEY }, () => (
-          <CanvasHost
-            api={api}
-            t={t}
-            locale={ctx.locale}
-            selectPanel={(panelId) => { ctx.layout.selectPanel(panelId) }}
-            openLibrary={() => { ctx.sidebarRight.openTab(TAB_KIND, { revealIfOpened: true }) }}
-          />
-        )),
+        ctx.slots.register(
+          { name: MAIN_SLOT, key: PANEL_KEY, inject: () => ({}) },
+          () => (
+            <CanvasHost
+              api={api}
+              t={t}
+              locale={ctx.locale}
+              selectPanel={(panelId) => { ctx.layout.selectPanel(panelId) }}
+              openLibrary={() => { ctx.sidebarRight.openTab(TAB_KIND, { revealIfOpened: true }) }}
+            />
+          ),
+        ),
       ),
     'skillre-mind-map canvas panel',
   )
@@ -197,7 +221,7 @@ function LibraryHost(props: {
   readonly t: Translate
   readonly locale: ClientContext['locale']
   readonly sessionId: string
-  readonly useWorkspaces: SessionStandard['useWorkspaces']
+  readonly useWorkspaces: WorkspaceSelector
   readonly selectPanel: (panelId: string | null) => void
   readonly useTabInfo: UseSidebarRightTabInfo
 }): JSX.Element {

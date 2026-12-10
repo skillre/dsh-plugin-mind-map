@@ -22,7 +22,8 @@
     "src/types.ts",
     "src/outline.ts",
     "tests/canvas.spec.tsx",
-    "tests/library.spec.tsx"
+    "tests/library.spec.tsx",
+    "tests/registration.spec.tsx"
   ],
   "exclude": []
 }

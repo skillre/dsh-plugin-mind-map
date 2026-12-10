@@ -39,13 +39,22 @@ export interface SlotRegisterOptions {
   readonly order?: number
   /** Display text where the owner projects one; a thunk follows the locale. */
   readonly label?: string | (() => string)
+  /** Business face factory; its return value becomes the component's props. */
+  readonly inject?: (...args: never[]) => Record<string, unknown>
 }
 
 /** The slot registry face a Client plugin uses. */
 export interface SlotsLike {
   /** Wait for a slot declaration, then run the registration callback. */
   inject(slot: string, callback: () => Disposer | readonly Disposer[]): Disposer
-  /** Register one contribution; returns its disposer. */
+  /**
+   * Register one contribution; returns its disposer.
+   *
+   * `inject` is the registrant's business face: the runtime calls it with the
+   * slot's scope parameters and hands the component exactly what it returns.
+   * Omitting it is legal and means "this component receives no business props",
+   * which is why reading one anyway fails at render time rather than here.
+   */
   register<P>(options: SlotRegisterOptions, component: ComponentType<P> | ((props: P) => ReactNode)): Disposer
 }
 
@@ -141,6 +150,28 @@ export interface SidebarRightTabInfo {
 
 /** The framework-bound hook a tab body receives as `useTabInfo`. */
 export type UseSidebarRightTabInfo = () => SidebarRightTabInfo
+
+/**
+ * The factory the slot runtime calls to build a tab's `tabInfo` hook.
+ *
+ * A registration receives it as `hooks.tabInfo` only when its declaration
+ * supplies one; the body then calls the returned hook inside a component.
+ */
+export type TabInfoFactory = (standard: unknown, context: unknown) => UseSidebarRightTabInfo
+
+/** One workspace row as the client registry projects it. */
+export interface WorkspaceRow {
+  readonly workspaceId: string
+  readonly sessionIds: readonly string[]
+}
+
+/**
+ * The framework-bound `useWorkspaces` selector hook.
+ *
+ * A session-scoped body uses it to find the workspace that owns its session,
+ * which is the client-side answer to "which library am I showing".
+ */
+export type WorkspaceSelector = (selector: (state: { readonly items: readonly WorkspaceRow[] }) => string | undefined) => string | undefined
 
 /** The restricted Client context handed to a module's `apply`. */
 export interface ClientContext {
