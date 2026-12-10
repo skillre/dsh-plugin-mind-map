@@ -1,0 +1,1 @@
+![The mind map plugin in DSH: the map library docked in the right sidebar on the left of the panel, and the wide canvas showing a three-level map with colour-chipped branches, a Source tag, and node controls along the bottom](preview.svg)

@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300" role="img" aria-label="The mind map plugin in DSH: a map library in the right sidebar and a wide canvas editor">
+  <defs>
+    <linearGradient id="frame" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FBFCFE"/>
+      <stop offset="1" stop-color="#F1F4F9"/>
+    </linearGradient>
+    <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="1.4" cy="1.4" r="1" fill="#C6CFDD"/>
+    </pattern>
+    <filter id="card" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2.4" flood-color="#1C2433" flood-opacity="0.10"/>
+    </filter>
+    <filter id="panel" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="-2" dy="0" stdDeviation="5" flood-color="#1C2433" flood-opacity="0.10"/>
+    </filter>
+  </defs>
+
+  <rect width="640" height="300" fill="url(#frame)"/>
+
+  <!-- left rail: the existing DSH navigation, deliberately quiet -->
+  <rect x="0" y="0" width="52" height="300" fill="#EDF1F7"/>
+  <g fill="#C6CFDD">
+    <rect x="14" y="16" width="24" height="7" rx="3.5"/>
+    <rect x="14" y="34" width="24" height="7" rx="3.5" opacity="0.7"/>
+    <rect x="14" y="52" width="24" height="7" rx="3.5" opacity="0.45"/>
+  </g>
+
+  <!-- canvas column -->
+  <rect x="52" y="0" width="404" height="300" fill="#FFFFFF"/>
+  <rect x="52" y="0" width="404" height="38" fill="#FBFCFE"/>
+  <line x1="52" y1="38" x2="456" y2="38" stroke="#E4E9F1"/>
+
+  <!-- canvas toolbar -->
+  <rect x="64" y="12" width="16" height="14" rx="4" fill="#EEF2F8"/>
+  <path d="M71 16l-4 3 4 3" stroke="#5A6779" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="88" y="23" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="10.5" font-weight="600" fill="#1C2433">产品发布计划</text>
+  <text x="404" y="23" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="8.5" fill="#2E8B63">已保存</text>
+  <circle cx="432" cy="19" r="6.5" fill="#EEF2F8"/>
+  <path d="M430 17.2a2.4 2.4 0 1 0 0 3.6M432 20.4l1.6 1.6" stroke="#5A6779" stroke-width="1.1" fill="none" stroke-linecap="round"/>
+
+  <!-- canvas ground with the dot grid -->
+  <rect x="52" y="38" width="404" height="226" fill="url(#dots)"/>
+
+  <!-- edges -->
+  <g fill="none" stroke="#AFBCCE" stroke-width="1.4">
+    <path d="M186 150 C210 150, 210 92, 234 92"/>
+    <path d="M186 150 C210 150, 210 150, 234 150"/>
+    <path d="M186 150 C210 150, 210 208, 234 208"/>
+    <path d="M336 92 C356 92, 356 66, 376 66"/>
+    <path d="M336 92 C356 92, 356 118, 376 118"/>
+  </g>
+
+  <!-- root -->
+  <g filter="url(#card)">
+    <rect x="96" y="134" width="90" height="32" rx="9" fill="#FFFFFF" stroke="#8FA9F0" stroke-width="1.6"/>
+    <rect x="96" y="134" width="90" height="32" rx="9" fill="none" stroke="#8FA9F0" stroke-width="1.6" opacity="0.35" stroke-dasharray="0"/>
+  </g>
+  <text x="141" y="154" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="11.5" font-weight="600" fill="#1C2433">产品发布</text>
+
+  <!-- first level branches with their colour chips -->
+  <g filter="url(#card)">
+    <rect x="234" y="76" width="102" height="32" rx="9" fill="#FFFFFF" stroke="#DFE6F0"/>
+    <rect x="234" y="76" width="102" height="32" rx="9" fill="#FFFFFF" stroke="#DFE6F0"/>
+  </g>
+  <rect x="240" y="82" width="3" height="20" rx="1.5" fill="#7C9CF5"/>
+  <text x="250" y="96" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="10.5" font-weight="600" fill="#1C2433">目标与范围</text>
+
+  <g filter="url(#card)">
+    <rect x="234" y="134" width="102" height="32" rx="9" fill="#FFFFFF" stroke="#DFE6F0"/>
+  </g>
+  <rect x="240" y="140" width="3" height="20" rx="1.5" fill="#7FC8A9"/>
+  <text x="250" y="154" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="10.5" font-weight="600" fill="#1C2433">关键里程碑</text>
+
+  <g filter="url(#card)">
+    <rect x="234" y="192" width="102" height="32" rx="9" fill="#FFFFFF" stroke="#DFE6F0"/>
+  </g>
+  <rect x="240" y="198" width="3" height="20" rx="1.5" fill="#E3B341"/>
+  <text x="250" y="212" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="10.5" font-weight="600" fill="#1C2433">风险</text>
+
+  <!-- second level, and one node carrying a Source tag -->
+  <g filter="url(#card)">
+    <rect x="376" y="50" width="72" height="32" rx="9" fill="#FFFFFF" stroke="#DFE6F0"/>
+  </g>
+  <text x="386" y="70" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="10" fill="#1C2433">留存率</text>
+  <rect x="424" y="56" width="18" height="9" rx="4.5" fill="none" stroke="#C6CFDD"/>
+  <text x="433" y="63" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="5.6" fill="#7B8798">来源</text>
+
+  <g filter="url(#card)">
+    <rect x="376" y="102" width="72" height="32" rx="9" fill="#FFFFFF" stroke="#DFE6F0"/>
+  </g>
+  <text x="386" y="122" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="10" fill="#1C2433">成本</text>
+
+  <!-- collapsed branch badge -->
+  <g filter="url(#card)">
+    <rect x="234" y="192" width="102" height="32" rx="9" fill="#FFFFFF" stroke="#DFE6F0" opacity="0"/>
+  </g>
+
+  <!-- canvas footer -->
+  <line x1="52" y1="264" x2="456" y2="264" stroke="#E4E9F1"/>
+  <g fill="#EEF2F8" stroke="#DFE6F0">
+    <rect x="64" y="272" width="42" height="17" rx="6"/>
+    <rect x="112" y="272" width="42" height="17" rx="6"/>
+    <rect x="160" y="272" width="42" height="17" rx="6"/>
+  </g>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="8.5" fill="#5A6779" text-anchor="middle">
+    <text x="85" y="283">子节点</text>
+    <text x="133" y="283">同级</text>
+    <text x="181" y="283">详情</text>
+  </g>
+  <text x="446" y="283" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="8.5" fill="#7B8798">100%</text>
+
+  <!-- right sidebar: the plugin's entrance -->
+  <g filter="url(#panel)">
+    <rect x="456" y="0" width="184" height="300" fill="#F7F9FC"/>
+  </g>
+  <line x1="456" y1="0" x2="456" y2="300" stroke="#E4E9F1"/>
+
+  <!-- sidebar header -->
+  <g transform="translate(470 16)">
+    <rect x="0" y="0" width="9" height="9" rx="2.4" fill="none" stroke="#5A6779" stroke-width="1.1"/>
+    <rect x="7" y="-1" width="9" height="9" rx="2.4" fill="none" stroke="#8FA9F0" stroke-width="1.1"/>
+    <path d="M9 5h2" stroke="#8FA9F0" stroke-width="1.1"/>
+  </g>
+  <text x="486" y="24" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="10.5" font-weight="600" fill="#1C2433">思维导图</text>
+  <circle cx="622" cy="20" r="8" fill="#EEF2F8"/>
+  <path d="M622 16.4v7.2M618.4 20h7.2" stroke="#5A6779" stroke-width="1.3" stroke-linecap="round"/>
+
+  <!-- search -->
+  <rect x="470" y="36" width="156" height="20" rx="6" fill="#FFFFFF" stroke="#E4E9F1"/>
+  <path d="M481 42.5a2.4 2.4 0 1 0 0 3.4M483 46l1.8 1.8" stroke="#A9B5C6" stroke-width="1.1" fill="none" stroke-linecap="round"/>
+  <text x="490" y="50" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="8.5" fill="#A9B5C6">按名称搜索</text>
+
+  <!-- new / paste -->
+  <rect x="470" y="62" width="76" height="19" rx="6" fill="#4C6FE7"/>
+  <text x="508" y="75" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="8.5" fill="#FFFFFF">新建导图</text>
+  <rect x="550" y="62" width="76" height="19" rx="6" fill="#FFFFFF" stroke="#E4E9F1"/>
+  <text x="588" y="75" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="8.5" fill="#5A6779">粘贴大纲</text>
+
+  <!-- the list: three maps, one selected -->
+  <rect x="466" y="90" width="164" height="34" rx="7" fill="#FFFFFF" stroke="#8FA9F0" stroke-width="1.2"/>
+  <g transform="translate(474 100)">
+    <rect x="0" y="2.5" width="6" height="4" rx="1.4" fill="none" stroke="#4C6FE7" stroke-width="1"/>
+    <rect x="9" y="0" width="6" height="4" rx="1.4" fill="none" stroke="#4C6FE7" stroke-width="1"/>
+    <rect x="9" y="6" width="6" height="4" rx="1.4" fill="none" stroke="#4C6FE7" stroke-width="1"/>
+  </g>
+  <text x="490" y="104" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="9" font-weight="600" fill="#1C2433">产品发布计划</text>
+  <text x="490" y="116" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="7.4" fill="#7B8798">9 个节点 · 刚刚</text>
+
+  <rect x="466" y="128" width="164" height="34" rx="7" fill="none"/>
+  <g transform="translate(474 138)">
+    <rect x="0" y="2.5" width="6" height="4" rx="1.4" fill="none" stroke="#8C99AA" stroke-width="1"/>
+    <rect x="9" y="0" width="6" height="4" rx="1.4" fill="none" stroke="#8C99AA" stroke-width="1"/>
+    <rect x="9" y="6" width="6" height="4" rx="1.4" fill="none" stroke="#8C99AA" stroke-width="1"/>
+  </g>
+  <text x="490" y="142" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="9" fill="#1C2433">竞品调研</text>
+  <text x="490" y="154" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="7.4" fill="#7B8798">14 个节点 · 昨天</text>
+
+  <rect x="466" y="166" width="164" height="34" rx="7" fill="none"/>
+  <g transform="translate(474 176)">
+    <rect x="0" y="2.5" width="6" height="4" rx="1.4" fill="none" stroke="#8C99AA" stroke-width="1"/>
+    <rect x="9" y="0" width="6" height="4" rx="1.4" fill="none" stroke="#8C99AA" stroke-width="1"/>
+    <rect x="9" y="6" width="6" height="4" rx="1.4" fill="none" stroke="#8C99AA" stroke-width="1"/>
+  </g>
+  <text x="490" y="180" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="9" fill="#1C2433">季度复盘</text>
+  <text x="490" y="192" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="7.4" fill="#7B8798">6 个节点 · 3 天前</text>
+
+  <text x="474" y="222" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="7.6" fill="#A9B5C6">显示已归档 (1)</text>
+
+  <!-- caption tying the two halves together -->
+  <text x="470" y="266" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="7.6" fill="#7B8798">右侧栏找图</text>
+  <text x="470" y="278" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="7.6" fill="#7B8798">宽画布改图</text>
+</svg>

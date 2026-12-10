@@ -1,0 +1,181 @@
+/**
+ * Every visible string, in both shipped languages.
+ *
+ * One dictionary registered through the shared locale service, so the plugin
+ * follows the GUI language without a reload. Keys are stable; a missing key
+ * degrades to its own name rather than blanking a control.
+ */
+
+/** Keys this namespace defines. */
+export const zh = {
+  'nav.title': '思维导图',
+  'nav.subtitle': '把对话整理成结构',
+
+  'library.title': '思维导图',
+  'library.new': '新建导图',
+  'library.paste': '粘贴大纲',
+  'library.search': '按名称搜索',
+  'library.empty.title': '这个工作区还没有导图',
+  'library.empty.body': '新建一张空白导图，或者把一段大纲粘贴进来。',
+  'library.empty.search': '没有名称匹配的导图。',
+  'library.archived': '已归档',
+  'library.showArchived': '显示已归档',
+  'library.hideArchived': '隐藏已归档',
+  'library.nodes': '{count} 个节点',
+  'library.restore': '恢复',
+  'library.archive': '归档',
+  'library.delete': '删除',
+  'library.delete.confirm': '删除这张导图？此操作无法撤销。',
+  'library.updated': '更新于 {when}',
+  'library.loading': '正在加载导图库…',
+  'library.error': '导图库加载失败：{message}',
+  'library.retry': '重试',
+  'library.noWorkspace': '先打开一个工作区的会话，再查看它的导图。',
+
+  'canvas.back': '返回导图库',
+  'canvas.backSession': '回到会话',
+  'canvas.find': '查找节点',
+  'canvas.find.placeholder': '搜索节点标题',
+  'canvas.find.none': '没有匹配的节点',
+  'canvas.undo': '撤销',
+  'canvas.zoomIn': '放大',
+  'canvas.zoomOut': '缩小',
+  'canvas.fit': '适应全图',
+  'canvas.child': '子节点',
+  'canvas.sibling': '同级节点',
+  'canvas.delete': '删除节点',
+  'canvas.rename': '改名',
+  'canvas.moveTo': '移动到…',
+  'canvas.copy': '复制为 Markdown',
+  'canvas.copied': '已复制',
+  'canvas.collapse': '折叠',
+  'canvas.expand': '展开',
+  'canvas.collapsedCount': '{count} 个节点已隐藏',
+  'canvas.note': '备注',
+  'canvas.note.placeholder': '为这个节点补一句说明',
+  'canvas.source': '来源',
+  'canvas.source.unavailable': '来源不可用',
+  'canvas.source.back': '回到原消息',
+  'canvas.save.saving': '保存中…',
+  'canvas.save.saved': '已保存',
+  'canvas.save.failed': '保存失败',
+  'canvas.save.retry': '重试',
+  'canvas.rootPlaceholder': '中心主题',
+  'canvas.emptyNode': '新节点',
+  'canvas.delete.confirm': '删除「{title}」及其 {count} 个下级节点？可以撤销。',
+  'canvas.delete.confirmLeaf': '删除「{title}」？可以撤销。',
+  'canvas.loading': '正在打开导图…',
+  'canvas.error': '打开失败：{message}',
+  'canvas.missing': '这张导图已不存在。',
+  'canvas.detail': '详情',
+  'canvas.close': '关闭',
+
+  'import.title': '导入大纲',
+  'import.paste.placeholder': '粘贴 Markdown 标题或缩进大纲…',
+  'import.preview': '预览',
+  'import.previewTitle': '将创建 {count} 个节点',
+  'import.previewHint': '确认后才会创建导图。',
+  'import.confirm': '创建导图',
+  'import.cancel': '取消',
+  'import.prose': '这段文字没有结构。先整理成大纲：每行一个节点，用缩进表示层级。',
+  'import.fromReply': '转为导图',
+  'import.replyTitle': '从回复导入',
+  'import.replyEmpty': '这条回复没有可导入的文字。',
+
+  'error.generic': '操作失败：{message}',
+  'error.tooLarge': '内容太大，超出了限制。',
+  'error.notFound': '找不到这张导图。',
+} as const
+
+/** The English half of the same dictionary. */
+export const en: Record<keyof typeof zh, string> = {
+  'nav.title': 'Mind map',
+  'nav.subtitle': 'Turn a conversation into structure',
+
+  'library.title': 'Mind maps',
+  'library.new': 'New map',
+  'library.paste': 'Paste outline',
+  'library.search': 'Search by name',
+  'library.empty.title': 'No maps in this workspace yet',
+  'library.empty.body': 'Start a blank map, or paste an outline into one.',
+  'library.empty.search': 'No map matches that name.',
+  'library.archived': 'Archived',
+  'library.showArchived': 'Show archived',
+  'library.hideArchived': 'Hide archived',
+  'library.nodes': '{count} nodes',
+  'library.restore': 'Restore',
+  'library.archive': 'Archive',
+  'library.delete': 'Delete',
+  'library.delete.confirm': 'Delete this map? This cannot be undone.',
+  'library.updated': 'Updated {when}',
+  'library.loading': 'Loading your maps…',
+  'library.error': 'The library failed to load: {message}',
+  'library.retry': 'Retry',
+  'library.noWorkspace': 'Open a session in a workspace to see its maps.',
+
+  'canvas.back': 'Back to library',
+  'canvas.backSession': 'Back to conversation',
+  'canvas.find': 'Find a node',
+  'canvas.find.placeholder': 'Search node titles',
+  'canvas.find.none': 'No matching node',
+  'canvas.undo': 'Undo',
+  'canvas.zoomIn': 'Zoom in',
+  'canvas.zoomOut': 'Zoom out',
+  'canvas.fit': 'Fit to view',
+  'canvas.child': 'Child',
+  'canvas.sibling': 'Sibling',
+  'canvas.delete': 'Delete node',
+  'canvas.rename': 'Rename',
+  'canvas.moveTo': 'Move to…',
+  'canvas.copy': 'Copy as Markdown',
+  'canvas.copied': 'Copied',
+  'canvas.collapse': 'Collapse',
+  'canvas.expand': 'Expand',
+  'canvas.collapsedCount': '{count} hidden',
+  'canvas.note': 'Note',
+  'canvas.note.placeholder': 'Add a line of detail',
+  'canvas.source': 'Source',
+  'canvas.source.unavailable': 'Source unavailable',
+  'canvas.source.back': 'Back to the reply',
+  'canvas.save.saving': 'Saving…',
+  'canvas.save.saved': 'Saved',
+  'canvas.save.failed': 'Save failed',
+  'canvas.save.retry': 'Retry',
+  'canvas.rootPlaceholder': 'Central topic',
+  'canvas.emptyNode': 'New node',
+  'canvas.delete.confirm': 'Delete “{title}” and its {count} child nodes? You can undo this.',
+  'canvas.delete.confirmLeaf': 'Delete “{title}”? You can undo this.',
+  'canvas.loading': 'Opening the map…',
+  'canvas.error': 'Could not open: {message}',
+  'canvas.missing': 'That map no longer exists.',
+  'canvas.detail': 'Details',
+  'canvas.close': 'Close',
+
+  'import.title': 'Import an outline',
+  'import.paste.placeholder': 'Paste Markdown headings or an indented outline…',
+  'import.preview': 'Preview',
+  'import.previewTitle': 'This will create {count} nodes',
+  'import.previewHint': 'Nothing is created until you confirm.',
+  'import.confirm': 'Create map',
+  'import.cancel': 'Cancel',
+  'import.prose': 'That text has no structure. Make it an outline first: one node per line, indented for each level.',
+  'import.fromReply': 'Turn into a map',
+  'import.replyTitle': 'Import from a reply',
+  'import.replyEmpty': 'That reply has no text to import.',
+
+  'error.generic': 'That failed: {message}',
+  'error.tooLarge': 'That content is larger than the limit.',
+  'error.notFound': 'That map could not be found.',
+}
+
+/** The translate function this namespace binds to. */
+export type Translate = (key: keyof typeof zh, params?: Record<string, string | number>) => string
+
+/** Fill `{name}` placeholders in one string. */
+export function format(template: string, params?: Record<string, string | number>): string {
+  if (params === undefined) return template
+  return template.replace(/\{(\w+)\}/g, (match, name: string) => {
+    const value = params[name]
+    return value === undefined ? match : String(value)
+  })
+}

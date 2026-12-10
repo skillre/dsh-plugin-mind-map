@@ -1,0 +1,184 @@
+/**
+ * End-to-end tests of the Host route.
+ *
+ * These drive the real `fetch` handler the Connection registry receives, so
+ * they cover the envelope, payload validation, the store and the error mapping
+ * together — the parts a unit test of any one of them would miss.
+ */
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { MindMapStore } from '../src/store.js'
+import { createExecuteRoute } from '../src/transport.js'
+
+/** The decoded response envelope. */
+interface Envelope {
+  result:
+    | { ok: true; value: Record<string, any> }
+    | { ok: false; error: { code: string; message: string } }
+}
+
+/** The two nodes most tests build on. */
+const NODES = [
+  { id: 'root', title: 'Root', note: '', parentId: null, order: 0, collapsed: false, source: null },
+  { id: 'a', title: 'A', note: '', parentId: 'root', order: 0, collapsed: false, source: null },
+]
+
+describe('the mind-map route', () => {
+  let root = ''
+  let route: ReturnType<typeof createExecuteRoute>
+  let sequence = 0
+
+  /** Send one envelope and return the decoded response. */
+  async function call(payload: unknown, method = 'mind-map'): Promise<Envelope> {
+    sequence += 1
+    const response = await route.fetch(new Request('http://x/api/mind-map', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'client-request', rpcId: `r${String(sequence)}`, method, payload }),
+    }))
+    return await response.json() as Envelope
+  }
+
+  /** Create one map and return its id. */
+  async function create(title = 'My map'): Promise<string> {
+    const response = await call({ action: 'create', workspaceId: 'ws-a', title, nodes: NODES })
+    if (!response.result.ok) throw new Error('create failed')
+    return String(response.result.value.map.id)
+  }
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), 'mm-route-'))
+    const store = new MindMapStore({ root, maxMaps: 10 })
+    await store.open()
+    route = createExecuteRoute(
+      async () => store,
+      async (cwd) => (cwd === '/tmp/ws-a' ? 'ws-a' : null),
+      async () => null,
+    )
+  })
+
+  afterAll(async () => { await rm(root, { recursive: true, force: true }) })
+
+  it('resolves a workspace and reports an empty library', async () => {
+    const response = await call({ action: 'workspace', cwd: '/tmp/ws-a' })
+    expect(response.result.ok).toBe(true)
+    if (!response.result.ok) return
+    expect(response.result.value.workspaceId).toBe('ws-a')
+    expect(response.result.value.maps).toEqual([])
+  })
+
+  it('answers null for a directory no workspace claims', async () => {
+    const response = await call({ action: 'workspace', cwd: '/tmp/nowhere' })
+    expect(response.result.ok).toBe(true)
+    if (!response.result.ok) return
+    expect(response.result.value.workspaceId).toBeNull()
+  })
+
+  it('creates, lists, loads and saves a map', async () => {
+    const id = await create()
+    const listed = await call({ action: 'list', workspaceId: 'ws-a' })
+    expect(listed.result.ok && listed.result.value.maps.length).toBe(1)
+
+    const loaded = await call({ action: 'load', workspaceId: 'ws-a', id })
+    expect(loaded.result.ok && loaded.result.value.map.nodes.length).toBe(2)
+
+    const saved = await call({
+      action: 'save',
+      workspaceId: 'ws-a',
+      id,
+      title: 'Renamed',
+      nodes: [...NODES, { id: 'b', title: 'B', note: 'note', parentId: 'root', order: 1, collapsed: false, source: null }],
+    })
+    expect(saved.result.ok).toBe(true)
+    if (!saved.result.ok) return
+    expect(saved.result.value.map.title).toBe('Renamed')
+    expect(saved.result.value.map.nodes.length).toBe(3)
+  })
+
+  it('refuses a tree whose parent is missing', async () => {
+    const id = await create()
+    const response = await call({
+      action: 'save',
+      workspaceId: 'ws-a',
+      id,
+      title: 'x',
+      nodes: [NODES[0], { ...NODES[1], parentId: 'ghost' }],
+    })
+    expect(response.result.ok).toBe(false)
+    if (response.result.ok) return
+    expect(response.result.error.code).toBe('mind-map/invalid-tree')
+  })
+
+  it('refuses a tree with two roots', async () => {
+    const id = await create()
+    const response = await call({
+      action: 'save',
+      workspaceId: 'ws-a',
+      id,
+      title: 'x',
+      nodes: [NODES[0], { ...NODES[1], parentId: null }],
+    })
+    expect(response.result.ok).toBe(false)
+    if (response.result.ok) return
+    expect(response.result.error.code).toBe('mind-map/invalid-tree')
+  })
+
+  it('hides an archived map from the default list and restores it on request', async () => {
+    const id = await create('Archivable')
+    await call({ action: 'archive', workspaceId: 'ws-a', id, archived: true })
+    const hidden = await call({ action: 'list', workspaceId: 'ws-a' })
+    expect(hidden.result.ok).toBe(true)
+    if (!hidden.result.ok) return
+    expect(hidden.result.value.maps.some((map: { id: string }) => map.id === id)).toBe(false)
+
+    const shown = await call({ action: 'list', workspaceId: 'ws-a', includeArchived: true })
+    expect(shown.result.ok).toBe(true)
+    if (!shown.result.ok) return
+    expect(shown.result.value.maps.some((map: { id: string }) => map.id === id)).toBe(true)
+  })
+
+  it('does not leak a map into another workspace', async () => {
+    const id = await create('Private')
+    const response = await call({ action: 'load', workspaceId: 'ws-b', id })
+    expect(response.result.ok).toBe(false)
+    if (response.result.ok) return
+    expect(response.result.error.code).toBe('mind-map/not-found')
+  })
+
+  it('deletes a map', async () => {
+    const id = await create('Doomed')
+    const removed = await call({ action: 'delete', workspaceId: 'ws-a', id })
+    expect(removed.result.ok).toBe(true)
+    const loaded = await call({ action: 'load', workspaceId: 'ws-a', id })
+    expect(loaded.result.ok).toBe(false)
+    if (loaded.result.ok) return
+    expect(loaded.result.error.code).toBe('mind-map/not-found')
+  })
+
+  it('rejects a wrong method and a malformed payload', async () => {
+    const wrongMethod = await call({ action: 'list', workspaceId: 'ws-a' }, 'other-endpoint')
+    expect(wrongMethod.result.ok).toBe(false)
+    if (!wrongMethod.result.ok) expect(wrongMethod.result.error.code).toBe('mind-map/bad-request')
+
+    const wrongPayload = await call({ action: 'nope' })
+    expect(wrongPayload.result.ok).toBe(false)
+    if (!wrongPayload.result.ok) expect(wrongPayload.result.error.code).toBe('mind-map/bad-request')
+  })
+
+  it('enforces the JSON content type', async () => {
+    const response = await route.fetch(new Request('http://x/api/mind-map', {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: '{}',
+    }))
+    expect(response.status).toBe(415)
+  })
+
+  it('refuses a workspace id that would escape the store directory', async () => {
+    const response = await call({ action: 'load', workspaceId: '../../etc', id: 'passwd' })
+    expect(response.result.ok).toBe(false)
+  })
+})

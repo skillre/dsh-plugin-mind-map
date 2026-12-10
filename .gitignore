@@ -1,0 +1,19 @@
+node_modules/
+# Build output is produced by `npm run build` in CI and in the release workflow;
+# it is never committed. npm publishes it through package.json#files, which does
+# not consult .gitignore.
+lib/
+coverage/
+release-artifact/
+*.tgz
+.pnpm-store/
+.npm/
+.fleet/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
