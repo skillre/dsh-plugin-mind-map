@@ -2,6 +2,12 @@
 
 版本变更记录。每个版本对应一个 `vX.Y.Z` tag，见 [Releases](https://github.com/skillre/dsh-plugin-mind-map/releases)。
 
+## 0.1.1
+
+- 修复：客户端激活条件只保留实际 import 的三个模块。此前把 `layout` 与
+  `sidebar-right` 也列为 `dsh.client.inject`，在未挂载完整 web 套件的 profile 里
+  会导致整个客户端入口被跳过，插件在右侧栏不出现。
+
 ## 0.1.0
 
 首个版本。
