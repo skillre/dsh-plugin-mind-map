@@ -131,16 +131,46 @@ jobs:
       - name: Skip an already-published version
         id: registry
         env:
-          PACKAGE: ${{ github.event.repository.name }}
           VERSION: ${{ needs.verify.outputs.version }}
         run: |
+          # This job deliberately does not check out the repository: it publishes
+          # the artifact the build job packed. The package name therefore comes
+          # from that tarball, not from package.json — reading package.json here
+          # failed with ENOENT and skipped publish entirely.
           node --input-type=module <<'NODE'
-          import { appendFileSync, readFileSync } from 'node:fs'
-          const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
+          import { appendFileSync, readdirSync, readFileSync } from 'node:fs'
+          import { gunzipSync } from 'node:zlib'
+
+          const tarball = readdirSync('.').find(name => name.endsWith('.tgz'))
+          if (tarball === undefined) throw new Error('no packed tarball in the workspace')
+
+          // Walk the tar headers to find package/package.json. Each entry is a
+          // 512-byte header followed by its body, padded to a 512-byte boundary;
+          // the name is at offset 0 (100 bytes) and the size at 124 (12 bytes,
+          // octal, NUL-terminated).
+          const tar = gunzipSync(readFileSync(tarball))
+          let offset = 0
+          let manifest
+          while (offset + 512 <= tar.length) {
+            const header = tar.subarray(offset, offset + 512)
+            if (header.every(byte => byte === 0)) break
+            const name = header.subarray(0, 100).toString('utf8').replace(/\0.*$/s, '')
+            const sizeField = header.subarray(124, 136).toString('ascii').replace(/\0.*$/s, '').trim()
+            const size = Number.parseInt(sizeField, 8)
+            if (!Number.isFinite(size) || size < 0) throw new Error(`unreadable size field for ${JSON.stringify(name)}`)
+            const bodyStart = offset + 512
+            if (name === 'package/package.json') {
+              manifest = JSON.parse(tar.subarray(bodyStart, bodyStart + size).toString('utf8'))
+              break
+            }
+            offset = bodyStart + Math.ceil(size / 512) * 512
+          }
+          if (manifest === undefined) throw new Error('the tarball has no package/package.json entry')
+
           const url = `https://registry.npmjs.org/${encodeURIComponent(manifest.name)}/${encodeURIComponent(process.env.VERSION)}`
           const response = await fetch(url, { headers: { accept: 'application/json' } })
           appendFileSync(process.env.GITHUB_OUTPUT, `exists=${response.status === 200}\n`)
-          console.log(response.status === 200 ? 'already published; nothing to do' : 'not published yet')
+          console.log(`${manifest.name}@${process.env.VERSION}: ${response.status === 200 ? 'already published; nothing to do' : 'not published yet'}`)
           NODE
 
       - name: Publish with npm Trusted Publishing

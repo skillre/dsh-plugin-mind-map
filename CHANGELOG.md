@@ -2,6 +2,12 @@
 
 版本变更记录。每个版本对应一个 `vX.Y.Z` tag，见 [Releases](https://github.com/skillre/dsh-plugin-mind-map/releases)。
 
+## 0.1.2
+
+- 修复发布流水线：publish job 不 checkout 仓库，却从工作区读 `package.json`，
+  导致「Skip an already-published version」步骤 ENOENT 失败、发布被跳过。
+  现在包名从构建产物 tarball 中读取。
+
 ## 0.1.1
 
 - 修复：客户端激活条件只保留实际 import 的三个模块。此前把 `layout` 与
