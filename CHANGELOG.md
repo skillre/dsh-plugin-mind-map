@@ -2,6 +2,13 @@
 
 版本变更记录。每个版本对应一个 `vX.Y.Z` tag，见 [Releases](https://github.com/skillre/dsh-plugin-mind-map/releases)。
 
+## 0.1.3
+
+- 修复：右侧栏打开后空白。tab body 读取 `props.hooks.tabInfo`，但注册时未声明
+  `inject` 工厂，而 slot 运行时只把工厂返回值交给组件，导致 `props.hooks` 为
+  undefined、读取即抛错、整个面板空白。三个注册现均声明 `inject`，且库面板在
+  hook 上下文缺失时降级而不是崩溃。
+
 ## 0.1.2
 
 - 修复发布流水线：publish job 不 checkout 仓库，却从工作区读 `package.json`，

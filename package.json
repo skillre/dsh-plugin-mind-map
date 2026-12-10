@@ -1,6 +1,6 @@
 {
   "name": "@skillre/dsh-plugin-mind-map",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "思维导图：在 DSH 右侧栏管理导图库，在宽画布上把对话里的想法整理成树。",
   "icon": "./icon.svg",
   "type": "module",
