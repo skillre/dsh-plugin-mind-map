@@ -137,8 +137,10 @@ function rootIdOf(editor: Editor): string {
 }
 
 /** Render the canvas with the real hook so history and save state really update. */
-function renderLive(api: ClientApi = stubApi()): { api: ClientApi; editor: () => Editor } {
-  const source = sample()
+function renderLive(
+  api: ClientApi = stubApi(),
+  source: MapState = sample(),
+): { api: ClientApi; editor: () => Editor } {
   api.load = vi.fn(async () => ({
     id: 'map-1', workspaceId: 'ws-a', title: source.title, nodes: source.nodes,
     createdAt: '', updatedAt: '', archived: false,
@@ -731,5 +733,97 @@ describe('the canvas', () => {
     expect(screen.getByText('103%')).toBeTruthy()
     fireEvent.wheel(viewport, { deltaY: 100, ctrlKey: true })
     expect(screen.getByText('100%')).toBeTruthy()
+  })
+
+  it('captures pointer drags on the node rather than the viewport', async () => {
+    renderLive()
+    await screen.findByText('B')
+    const node = screen.getByText('B').closest('.mm-node') as HTMLElement
+    const viewport = screen.getByRole('application')
+    const capturedOn: HTMLElement[] = []
+    const nodeCapture = vi.fn(function (this: HTMLElement) { capturedOn.push(this) })
+    const viewportCapture = vi.fn()
+    Object.assign(node, { setPointerCapture: nodeCapture })
+    Object.assign(viewport, { setPointerCapture: viewportCapture })
+    fireEvent.pointerDown(node, { button: 0, pointerId: 7, clientX: 100, clientY: 100 })
+    expect(nodeCapture).toHaveBeenCalledTimes(1)
+    expect(capturedOn[0]).toBe(node)
+    expect(viewportCapture).not.toHaveBeenCalled()
+    fireEvent.pointerUp(viewport, { pointerId: 7 })
+  })
+
+  it('does not use F2 for editing; double-click still opens the title editor', async () => {
+    renderLive()
+    await screen.findByText('B')
+    fireEvent.click(screen.getByText('B'))
+    fireEvent.keyDown(screen.getByRole('application'), { key: 'F2' })
+    expect(screen.queryByLabelText('改名')).toBeNull()
+    fireEvent.doubleClick(screen.getByText('B'))
+    expect((screen.getByLabelText('改名') as HTMLInputElement).value).toBe('B')
+  })
+
+  it('pans the whole map with a plain two-finger wheel scroll and leaves note scrolling alone', () => {
+    const editor = editorFor(sample())
+    render(<Canvas {...canvasProps(editor)} />)
+    const viewport = screen.getByRole('application')
+    const world = viewport.querySelector('.mm-viewport__world') as HTMLElement
+    expect(screen.getByText('100%')).toBeTruthy()
+
+    fireEvent.wheel(viewport, { deltaX: 30, deltaY: 60 })
+    expect(world.style.transform).toContain('translate(10px, -20px)')
+    expect(screen.getByText('100%')).toBeTruthy()
+    fireEvent.wheel(viewport, { deltaY: -20 })
+    expect(world.style.transform).toContain('translate(10px, 0px)')
+
+    fireEvent.click(screen.getByText('Root'))
+    fireEvent.click(screen.getByText('详情'))
+    const note = screen.getByLabelText('备注')
+    const before = world.style.transform
+    fireEvent.wheel(note, { deltaY: 80, deltaX: 10 })
+    expect(world.style.transform).toBe(before)
+  })
+
+  it('uses the root node content as the default map title while it is not customised', async () => {
+    const base = sample()
+    const source: MapState = {
+      ...base,
+      title: '未命名导图',
+      nodes: base.nodes.map((node) => node.parentId === null ? { ...node, title: '' } : node),
+    }
+    const { editor } = renderLive(undefined, source)
+    await screen.findByText('中心主题')
+    expect(screen.getByDisplayValue('未命名导图')).toBeTruthy()
+
+    fireEvent.doubleClick(screen.getByText('中心主题'))
+    const input = screen.getByLabelText('改名') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '产品规划' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => { expect(editor().state?.title).toBe('产品规划') })
+    expect(screen.getByDisplayValue('产品规划')).toBeTruthy()
+
+    // Root title and map title were one gesture; undo restores both.
+    fireEvent.keyDown(screen.getByRole('application'), { key: 'z', metaKey: true })
+    await waitFor(() => { expect(editor().state?.title).toBe('未命名导图') })
+    expect(editor().state?.nodes.find((node) => node.parentId === null)?.title).toBe('')
+  })
+
+  it('backfills a default title from a named root, but never overwrites a custom title', async () => {
+    const source: MapState = { ...sample(), title: '未命名导图' }
+    const first = renderLive(undefined, source)
+    await screen.findByText('B')
+    await waitFor(() => { expect(first.editor().state?.title).toBe('Root') })
+    expect(screen.getByDisplayValue('Root')).toBeTruthy()
+    expect(first.editor().canUndo).toBe(false)
+    cleanup()
+
+    const custom = renderLive()
+    await screen.findByText('B')
+    fireEvent.doubleClick(screen.getByText('Root'))
+    const input = screen.getByLabelText('改名') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'Root v2' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => { expect(screen.getByText('Root v2')).toBeTruthy() })
+    expect(custom.editor().state?.title).toBe('产品发布计划')
+    expect(screen.getByDisplayValue('产品发布计划')).toBeTruthy()
   })
 })

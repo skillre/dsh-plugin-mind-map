@@ -370,7 +370,7 @@ export interface MenuItem {
   readonly danger?: boolean
   /** Draw a separator above this item. */
   readonly separated?: boolean
-  /** Optional keyboard hint shown on the right, e.g. `Tab` or `F2`. */
+  /** Optional keyboard hint shown on the right, e.g. `Tab`. */
   readonly hint?: string
 }
 

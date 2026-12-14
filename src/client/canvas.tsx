@@ -123,7 +123,7 @@ const KEYSHORTCUTS = {
   save: 'Control+S Meta+S',
   child: 'Tab',
   sibling: 'Enter',
-  rename: 'F2',
+  rename: 'Alt+Enter',
   delete: 'Delete Backspace',
   collapse: 'Space',
   menu: 'Shift+F10 ContextMenu',
@@ -137,11 +137,16 @@ const WHEEL_ZOOM_MAX_STEP = 0.03
 /** Exponential wheel curve constant so trackpads produce fine-grained changes. */
 const WHEEL_ZOOM_SENSITIVITY = 0.0006
 
+/** Normalise a wheel delta to CSS pixels (mode 0) regardless of deltaMode. */
+function wheelDeltaPixels(delta: number, deltaMode: number): number {
+  // deltaMode: 0 = pixels (most browsers), 1 = lines (Firefox), 2 = pages.
+  return delta * (deltaMode === 1 ? 16 : deltaMode === 2 ? 400 : 1)
+}
+
 /** Convert one wheel event into a small, smooth, bounded zoom factor. */
 function wheelZoomFactor(deltaY: number, deltaMode: number): number {
   if (!Number.isFinite(deltaY) || deltaY === 0) return 1
-  // deltaMode: 0 = pixels (most browsers), 1 = lines (Firefox), 2 = pages.
-  const pixels = deltaMode === 1 ? deltaY * 16 : deltaMode === 2 ? deltaY * 400 : deltaY
+  const pixels = wheelDeltaPixels(deltaY, deltaMode)
   const factor = Math.exp(-pixels * WHEEL_ZOOM_SENSITIVITY)
   return Math.min(1 + WHEEL_ZOOM_MAX_STEP, Math.max(1 - WHEEL_ZOOM_MAX_STEP, factor))
 }
@@ -157,7 +162,7 @@ function shortcutRows(t: Translate): readonly ShortcutRow[] {
   return [
     { keys: 'Enter', label: t('canvas.shortcuts.enter') },
     { keys: 'Tab', label: t('canvas.child') },
-    { keys: `F2 / ${t('canvas.shortcuts.doubleClick')}`, label: t('canvas.rename') },
+    { keys: t('canvas.shortcuts.doubleClick'), label: t('canvas.rename') },
     { keys: 'Alt + Enter', label: t('canvas.shortcuts.edit') },
     { keys: 'Delete / Backspace', label: t('canvas.delete') },
     { keys: 'Space', label: t('canvas.toggleCollapse') },
@@ -213,6 +218,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const [copied, setCopied] = useState(false)
   const canvasRoot = useRef<HTMLDivElement | null>(null)
   const viewport = useRef<HTMLDivElement | null>(null)
+  /** Map id whose legacy/default title has already been checked once on open. */
+  const titleDefaultedFor = useRef<string | null>(null)
   const findInput = useRef<HTMLInputElement | null>(null)
   /** Editing state mirrored so Enter + blur in the same tick cannot commit twice. */
   const editingRef = useRef<Editing | null>(null)
@@ -227,6 +234,10 @@ export function Canvas(props: CanvasProps): JSX.Element {
 
   const layout = useMemo(() => (state === null ? null : layoutTree(state.nodes)), [state])
   const rootId = useMemo(() => state?.nodes.find((node) => node.parentId === null)?.id ?? null, [state])
+  const rootTitle = useMemo(
+    () => state?.nodes.find((node) => node.parentId === null)?.title ?? '',
+    [state],
+  )
 
   const changeEditing = useCallback((next: Editing | null): void => {
     editingRef.current = next
@@ -298,6 +309,20 @@ export function Canvas(props: CanvasProps): JSX.Element {
     const active = document.activeElement
     if (active === null || active === document.body) viewport.current?.focus({ preventScroll: true })
   }, [editing])
+
+  // Backfill existing maps saved before the default-title rule: a blank/default
+  // map title follows an already-named root once on open. Replace deliberately
+  // does not add an undo step, and the per-map guard stops the effect from
+  // fighting the user when they intentionally clear the title field later.
+  useEffect(() => {
+    if (state === null || titleDefaultedFor.current === state.id) return
+    titleDefaultedFor.current = state.id
+    const root = state.nodes.find((node) => node.parentId === null)
+    if (root === undefined || root.title === '') return
+    if (state.title === '' || state.title === t('canvas.untitledMap')) {
+      editor.replace({ ...state, title: root.title.slice(0, LIMITS.mapTitle) })
+    }
+  }, [editor, state, t])
 
   /**
    * Frame a freshly opened map — once.
@@ -475,7 +500,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const startEditingTitle = useCallback((id: string): void => {
     const node = state?.nodes.find((entry) => entry.id === id)
     if (node === undefined) return
-    // Any path into editing (double-click, menu, F2, Alt+Enter) also makes this
+    // Any path into editing (double-click, menu, Alt+Enter) also makes this
     // the selected node, so finishing the edit keeps the keyboard on it.
     setSelected(id)
     changeEditing({ kind: 'title', id, value: node.title })
@@ -503,8 +528,20 @@ export function Canvas(props: CanvasProps): JSX.Element {
           ? (node.parentId === null ? t('canvas.rootPlaceholder') : t('canvas.emptyNode'))
           : value
         if (nextTitle !== node.title) {
-          const next = rename(state, active.id, nextTitle)
+          let next = rename(state, active.id, nextTitle)
           if (next !== state) {
+            // The map title defaults to the root node's content: while the
+            // header still shows that default (or mirrors the old root), a root
+            // rename carries it along. A custom map title is never overwritten.
+            if (node.parentId === null) {
+              const stillDefault = state.title === ''
+                || state.title === node.title
+                || state.title === t('canvas.untitledMap')
+              if (stillDefault) {
+                const synced = nextTitle.slice(0, LIMITS.mapTitle)
+                if (synced !== next.title) next = { ...next, title: synced }
+              }
+            }
             if (active.isNew === true) editor.replace(next)
             else editor.commit(next)
             committed = next
@@ -767,10 +804,6 @@ export function Canvas(props: CanvasProps): JSX.Element {
         if (event.repeat) return
         addChildTo(selected)
         return
-      case 'F2':
-        event.preventDefault()
-        startEditingTitle(selected)
-        return
       case 'Delete':
       case 'Backspace':
         event.preventDefault()
@@ -903,24 +936,42 @@ export function Canvas(props: CanvasProps): JSX.Element {
     if (dragRef.current !== null) setDragState(null)
   }, [setDragState])
 
-  const onWheel = useCallback((event: React.WheelEvent<HTMLDivElement>): void => {
+  // A native, non-passive wheel listener: React registers wheel on the root as
+  // passive, which makes preventDefault ineffective and lets the page/trackpad
+  // scroll underneath the canvas. Plain two-finger scrolling pans the map;
+  // Ctrl/Cmd + wheel (including trackpad pinch) keeps zooming around the pointer.
+  useEffect(() => {
     const node = viewport.current
     if (node === null) return
-    if (!event.ctrlKey && !event.metaKey) return
-    event.preventDefault()
-    const rect = node.getBoundingClientRect()
-    const pointerX = event.clientX - rect.left
-    const pointerY = event.clientY - rect.top
-    const factor = wheelZoomFactor(event.deltaY, event.deltaMode)
-    setView((current) => {
-      const next = clampScale(current.scale * factor)
-      // Zoom around the pointer so the point under the cursor stays put.
-      return {
-        scale: next,
-        x: pointerX - ((pointerX - current.x) / current.scale) * next,
-        y: pointerY - ((pointerY - current.y) / current.scale) * next,
+    const onWheel = (event: WheelEvent): void => {
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault()
+        const rect = node.getBoundingClientRect()
+        const pointerX = event.clientX - rect.left
+        const pointerY = event.clientY - rect.top
+        const factor = wheelZoomFactor(event.deltaY, event.deltaMode)
+        setView((current) => {
+          const next = clampScale(current.scale * factor)
+          // Zoom around the pointer so the point under the cursor stays put.
+          return {
+            scale: next,
+            x: pointerX - ((pointerX - current.x) / current.scale) * next,
+            y: pointerY - ((pointerY - current.y) / current.scale) * next,
+          }
+        })
+        return
       }
-    })
+      // The detail drawer contains its own scrollable note; let it scroll.
+      const target = event.target instanceof Element ? event.target : null
+      if (target !== null && target.closest('.mm-drawer') !== null) return
+      if (event.deltaX === 0 && event.deltaY === 0) return
+      event.preventDefault()
+      const dx = wheelDeltaPixels(event.deltaX, event.deltaMode)
+      const dy = wheelDeltaPixels(event.deltaY, event.deltaMode)
+      setView((current) => ({ ...current, x: current.x - dx, y: current.y - dy }))
+    }
+    node.addEventListener('wheel', onWheel, { passive: false })
+    return () => { node.removeEventListener('wheel', onWheel) }
   }, [])
 
   /** Fit the whole map into the viewport. */
@@ -959,14 +1010,17 @@ export function Canvas(props: CanvasProps): JSX.Element {
     if (event.button !== 0) return
     // A press that starts an edit is not a drag.
     if ((event.target as HTMLElement).closest('input, button') !== null) return
-    const node = viewport.current
-    if (node === null) return
+    const viewportNode = viewport.current
+    if (viewportNode === null) return
     setSelected(id)
     focusViewport()
-    const rect = node.getBoundingClientRect()
+    const rect = viewportNode.getBoundingClientRect()
     const point = { x: (event.clientX - rect.left - view.x) / view.scale, y: (event.clientY - rect.top - view.y) / view.scale }
     setDragState({ id, x: point.x, y: point.y, over: null, edge: null })
-    capturePointer(node, event.pointerId)
+    // Capture on the NODE, never on the viewport. Capturing on the viewport
+    // retargets pointerup to it, so the browser computes click/dblclick on the
+    // common ancestor (viewport) and the node's onDoubleClick never fires.
+    capturePointer(event.currentTarget, event.pointerId)
   }, [focusViewport, setDragState, view])
 
   /** Track a drag and resolve its target. */
@@ -1116,7 +1170,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
         <input
           className="mm-canvas__title"
           value={state?.title ?? ''}
-          placeholder={t('canvas.untitledMap')}
+          placeholder={rootTitle === '' ? t('canvas.untitledMap') : rootTitle.slice(0, LIMITS.mapTitle)}
           aria-label={t('library.title')}
           onChange={(event) => editor.setTitle(event.target.value)}
           onBlur={() => { editor.finishTitleEdit() }}
@@ -1264,7 +1318,6 @@ export function Canvas(props: CanvasProps): JSX.Element {
         onPointerUp={(event) => { onPointerUp(event); endDrag() }}
         onPointerCancel={onPointerCancel}
         onLostPointerCapture={onLostPointerCapture}
-        onWheel={onWheel}
       >
         {editor.loading ? (
           <div className="mm-viewport__state" role="status">
@@ -1394,7 +1447,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
               className="mm-dock__btn"
               onClick={() => { if (selected !== null) startEditingTitle(selected) }}
               disabled={selected === null}
-              title={`${t('canvas.rename')} · F2`}
+              title={`${t('canvas.rename')} · Alt+Enter`}
               aria-keyshortcuts={KEYSHORTCUTS.rename}
             >
               <PencilGlyph size={15} />
@@ -1529,7 +1582,7 @@ function nodeMenuItems(options: {
   const items: MenuItem[] = [
     { label: t('canvas.child'), hint: 'Tab', onSelect: onAddChild },
     { label: t('canvas.sibling'), hint: 'Enter', onSelect: onAddSibling },
-    { label: t('canvas.rename'), hint: 'F2', onSelect: onRename },
+    { label: t('canvas.rename'), onSelect: onRename },
     { label: t('canvas.copy'), onSelect: onCopy },
   ]
   if (childrenOf(state.nodes, id).length > 0) {
@@ -1620,7 +1673,7 @@ function NodeBox(props: {
       aria-selected={props.selected}
       aria-level={entry.depth + 1}
       aria-expanded={props.hasChildren ? !node.collapsed : undefined}
-      aria-keyshortcuts="F2 Alt+Enter"
+      aria-keyshortcuts="Alt+Enter"
       tabIndex={-1}
       onPointerDown={props.onStartDrag}
       onClick={(event) => { event.stopPropagation(); props.onSelect() }}

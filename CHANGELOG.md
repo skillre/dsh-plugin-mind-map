@@ -2,6 +2,21 @@
 
 版本变更记录。每个版本对应一个 `vX.Y.Z` tag，见 [Releases](https://github.com/skillre/dsh-plugin-mind-map/releases)。
 
+## Unreleased
+
+- 修复：鼠标双击节点仍无法进入标题编辑。根因是节点按下时把 pointer capture 设在了
+  viewport 上，浏览器随即将 `pointerup` / `click` / `dblclick` 的目标重定向到共同
+  祖先 viewport，节点的 `onDoubleClick` 永远收不到。现在捕获设在节点本身，同时保留
+  拖拽越界追踪和一步撤销。
+- 调整：取消 `F2` 编辑快捷键；鼠标双击节点或 `Alt` + `Enter` 进入编辑。快捷键帮助、
+  节点菜单、Dock 提示与 `aria-keyshortcuts` 同步移除 F2。
+- 体验优化：触控板双指上下左右滑动（普通滚轮）现在平移整张导图，不再滚动页面；
+  `Ctrl`/`Cmd` + 滚轮仍用于缩放。滚轮监听改为非 passive 的原生监听，确保
+  `preventDefault` 生效；详情抽屉内的备注仍保持自己的滚动，不被画布平移抢占。
+- 体验优化：思维导图标题默认使用根节点内容。新建/默认标题的导图在根节点改名时同步
+  更新标题；已有默认标题的老导图打开时用已命名的根节点补齐；用户自定义的导图标题
+  不会被覆盖。根节点与导图标题的同一次改名仍只占一步撤销。
+
 ## 0.1.8
 
 ### 用户反馈修复
