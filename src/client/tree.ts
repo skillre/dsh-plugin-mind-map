@@ -23,6 +23,12 @@ export interface LayoutNode {
   /** Absolute position of the node box's top-left corner, in world units. */
   readonly x: number
   readonly y: number
+  /** Rendered box width, including fold/source badges. */
+  readonly width: number
+  /** Rendered box height, including wrapped-title and note space. */
+  readonly height: number
+  /** Whether the node has children in the document, even when collapsed. */
+  readonly hasChildren: boolean
   /** How many descendants this node hides while collapsed. */
   readonly hiddenCount: number
   /** Whether an ancestor is collapsed, which removes this node from view. */
@@ -143,19 +149,33 @@ function isWide(character: string): boolean {
  * measured too: a fold chevron or a Source tag is flex-none content, and
  * ignoring it leaves the title less room than the box appears to have.
  */
-function widthOf(node: MindNode, hasChildren: boolean): number {
+function measuredWidthOf(node: MindNode, hasChildren: boolean): number {
   const fontPx = node.parentId === null ? 20 : 14
   let cells = 0
   for (const character of node.title) cells += isWide(character) ? 2 : 1
   const badge = (hasChildren ? METRICS.foldBadge : 0) + (node.source === null ? 0 : METRICS.sourceBadge)
-  const measured = cells * fontPx * 0.62 + METRICS.padding * 2 + badge
+  return cells * fontPx * 0.62 + METRICS.padding * 2 + badge
+}
+
+function widthOf(node: MindNode, hasChildren: boolean): number {
+  const measured = measuredWidthOf(node, hasChildren)
   return Math.max(METRICS.minWidth, Math.min(METRICS.maxWidth, measured))
 }
 
-/** Height of one box: the root is set larger, so it needs a taller box. */
-function heightOf(node: MindNode): number {
+/**
+ * Height of one box: the root is set larger, a title that overflows the max
+ * width gets the second (line-clamped) line, and a note adds its extra line.
+ *
+ * Without the wrapped-title term a long title kept the one-line 44px box while
+ * CSS wrapped it to two lines, so it spilled over the next sibling and the
+ * drop hit-box was smaller than the visible node.
+ */
+function heightOf(node: MindNode, hasChildren = false): number {
   const base = node.parentId === null ? METRICS.rootBoxHeight : METRICS.boxHeight
-  return base + (node.note === '' ? 0 : METRICS.noteHeight)
+  const fontPx = node.parentId === null ? 20 : 14
+  const wraps = measuredWidthOf(node, hasChildren) > METRICS.maxWidth
+  const wrappedLine = wraps ? Math.ceil(fontPx * 1.32) : 0
+  return base + wrappedLine + (node.note === '' ? 0 : METRICS.noteHeight)
 }
 
 /**
@@ -190,21 +210,30 @@ export function layoutTree(nodes: readonly MindNode[]): Layout {
 
   /** Height of the band a node's visible subtree needs. */
   const measure = (node: MindNode): number => {
-    const kids = node.collapsed ? [] : childrenOf(nodes, node.id)
-    if (kids.length === 0) return heightOf(node)
+    const allKids = childrenOf(nodes, node.id)
+    const hasChildren = allKids.length > 0
+    const kids = node.collapsed ? [] : allKids
+    if (kids.length === 0) return heightOf(node, hasChildren)
     const total = kids.reduce((sum, child) => sum + measure(child), 0) + METRICS.rowGap * (kids.length - 1)
-    return Math.max(heightOf(node), total)
+    return Math.max(heightOf(node, hasChildren), total)
   }
 
   const place = (node: MindNode, depth: number, top: number, left: number, hidden: boolean, parentId: string | null): void => {
-    const kids = node.collapsed ? [] : childrenOf(nodes, node.id)
+    const allKids = childrenOf(nodes, node.id)
+    const hasChildren = allKids.length > 0
+    const kids = node.collapsed ? [] : allKids
     const band = measure(node)
     const hiddenCount = node.collapsed ? descendantsOf(nodes, node.id).length : 0
+    const width = widthOf(node, hasChildren)
+    const height = heightOf(node, hasChildren)
     const entry: LayoutNode = {
       node,
       depth,
       x: left,
-      y: top + (band - heightOf(node)) / 2,
+      y: top + (band - height) / 2,
+      width,
+      height,
+      hasChildren,
       hiddenCount,
       hidden,
     }
@@ -216,7 +245,7 @@ export function layoutTree(nodes: readonly MindNode[]): Layout {
     let cursor = top
     for (const child of kids) {
       const childBand = measure(child)
-      place(child, depth + 1, cursor, left + widthOf(node, kids.length > 0) + METRICS.levelGap, hidden, node.id)
+      place(child, depth + 1, cursor, left + width + METRICS.levelGap, hidden, node.id)
       cursor += childBand + METRICS.rowGap
     }
 
@@ -228,11 +257,16 @@ export function layoutTree(nodes: readonly MindNode[]): Layout {
     if (node.collapsed) {
       for (const descendant of descendantsOf(nodes, node.id)) {
         if (byId.has(descendant.id)) continue
+        const descendantChildren = childrenOf(nodes, descendant.id)
+        const descendantHasChildren = descendantChildren.length > 0
         const placeholder: LayoutNode = {
           node: descendant,
           depth: depth + 1,
           x: left,
           y: entry.y,
+          width: widthOf(descendant, descendantHasChildren),
+          height: heightOf(descendant, descendantHasChildren),
+          hasChildren: descendantHasChildren,
           hiddenCount: 0,
           hidden: true,
         }
@@ -248,10 +282,10 @@ export function layoutTree(nodes: readonly MindNode[]): Layout {
 
   const visible = all.filter((entry) => !entry.hidden)
   const maxX = visible.reduce(
-    (max, entry) => Math.max(max, entry.x + widthOf(entry.node, (childrenMap.get(entry.node.id) ?? []).length > 0)),
+    (max, entry) => Math.max(max, entry.x + entry.width),
     0,
   )
-  const maxY = visible.reduce((max, entry) => Math.max(max, entry.y + heightOf(entry.node)), 0)
+  const maxY = visible.reduce((max, entry) => Math.max(max, entry.y + entry.height), 0)
 
   return {
     nodes: all,
@@ -270,8 +304,8 @@ export function boxWidth(node: MindNode, hasChildren = false): number {
 }
 
 /** Height of one node's box. */
-export function boxHeight(node: MindNode): number {
-  return heightOf(node)
+export function boxHeight(node: MindNode, hasChildren = false): number {
+  return heightOf(node, hasChildren)
 }
 
 /** A node that was just added, so the canvas can focus and edit it. */
@@ -283,6 +317,7 @@ export interface AddResult {
 /** Add a child under `parentId`, at the end of its siblings. */
 export function addChild(state: MapState, parentId: string, title = ''): AddResult {
   if (state.nodes.length >= LIMITS.nodes) return { state, newNodeId: '' }
+  if (!state.nodes.some((node) => node.id === parentId)) return { state, newNodeId: '' }
   const siblings = childrenOf(state.nodes, parentId)
   const node: MindNode = {
     id: newNodeId(),
@@ -307,7 +342,8 @@ export function addChild(state: MapState, parentId: string, title = ''): AddResu
 export function addSibling(state: MapState, siblingId: string, title = ''): AddResult {
   if (state.nodes.length >= LIMITS.nodes) return { state, newNodeId: '' }
   const sibling = state.nodes.find((node) => node.id === siblingId)
-  if (sibling === undefined || sibling.parentId === null) return addChild(state, siblingId, title)
+  if (sibling === undefined) return { state, newNodeId: '' }
+  if (sibling.parentId === null) return addChild(state, siblingId, title)
   const parentId = sibling.parentId
   const node: MindNode = {
     id: newNodeId(),
@@ -337,6 +373,8 @@ function renumber(nodes: readonly MindNode[], parentId: string): MindNode[] {
 /** Rename a node. */
 export function rename(state: MapState, id: string, title: string): MapState {
   const clamped = title.slice(0, LIMITS.title)
+  const current = state.nodes.find((node) => node.id === id)
+  if (current === undefined || current.title === clamped) return state
   return {
     ...state,
     nodes: state.nodes.map((node) => (node.id === id ? { ...node, title: clamped } : node)),
@@ -346,6 +384,8 @@ export function rename(state: MapState, id: string, title: string): MapState {
 /** Set a node's note. */
 export function setNote(state: MapState, id: string, note: string): MapState {
   const clamped = note.slice(0, LIMITS.note)
+  const current = state.nodes.find((node) => node.id === id)
+  if (current === undefined || current.note === clamped) return state
   return {
     ...state,
     nodes: state.nodes.map((node) => (node.id === id ? { ...node, note: clamped } : node)),
@@ -354,6 +394,10 @@ export function setNote(state: MapState, id: string, note: string): MapState {
 
 /** Toggle a node's collapsed flag; the root can be collapsed like any other. */
 export function toggleCollapsed(state: MapState, id: string): MapState {
+  const node = state.nodes.find((entry) => entry.id === id)
+  // A leaf has no branch to fold; treating that as a change would add an
+  // invisible undo step and wake autosave for nothing.
+  if (node === undefined || childrenOf(state.nodes, id).length === 0) return state
   return {
     ...state,
     nodes: state.nodes.map((node) => (node.id === id ? { ...node, collapsed: !node.collapsed } : node)),
@@ -394,6 +438,7 @@ export function moveNode(
   // Dropping a node into its own subtree would detach that subtree from the
   // root; the requirement calls this out explicitly.
   if (isSelfOrDescendant(state.nodes, id, parentId)) return state
+  if (!state.nodes.some((entry) => entry.id === parentId)) return state
 
   const without = state.nodes.filter((entry) => entry.id !== id)
   const siblings = childrenOf(without, parentId)
@@ -401,6 +446,14 @@ export function moveNode(
   const insertAt = found < 0 ? siblings.length : found
   const ordered = [...siblings]
   ordered.splice(insertAt, 0, { ...node, parentId, order: 0 })
+  // Dropping a node where it already sits is not an edit. Returning the same
+  // state keeps no-op drags/menu moves out of history and out of autosave.
+  if (node.parentId === parentId) {
+    const existing = childrenOf(state.nodes, parentId)
+    if (existing.length === ordered.length && existing.every((entry, index) => entry.id === ordered[index]?.id)) {
+      return state
+    }
+  }
   const orderById = new Map(ordered.map((entry, index) => [entry.id, index]))
   const nodes = without.map((entry) => {
     const next = orderById.get(entry.id)
@@ -410,6 +463,56 @@ export function moveNode(
   // The moved node is re-inserted with its final parent and order.
   const moved: MindNode = { ...node, parentId, order: orderById.get(id) ?? 0 }
   return { ...state, nodes: [...nodes, moved] }
+}
+
+/** Move one node one position up or down among its siblings. */
+export function reorderNode(state: MapState, id: string, direction: 'up' | 'down'): MapState {
+  const node = state.nodes.find((entry) => entry.id === id)
+  if (node === undefined || node.parentId === null) return state
+  const siblings = childrenOf(state.nodes, node.parentId)
+  const index = siblings.findIndex((entry) => entry.id === id)
+  if (index < 0) return state
+  const swap = direction === 'up' ? index - 1 : index + 1
+  const neighbour = siblings[swap]
+  if (neighbour === undefined) return state
+  if (direction === 'up') return moveNode(state, id, node.parentId, neighbour.id)
+  // Insert after the next sibling: before the one after it, or at the end.
+  return moveNode(state, id, node.parentId, siblings[swap + 1]?.id)
+}
+
+/**
+ * Make `id` the last child of its previous sibling (the outliner "indent").
+ *
+ * A collapsed previous sibling is expanded in the same edit, otherwise the
+ * moved node would become invisible and look like it was deleted.
+ */
+export function indentNode(state: MapState, id: string): MapState {
+  const node = state.nodes.find((entry) => entry.id === id)
+  if (node === undefined || node.parentId === null) return state
+  const siblings = childrenOf(state.nodes, node.parentId)
+  const index = siblings.findIndex((entry) => entry.id === id)
+  const previous = siblings[index - 1]
+  if (previous === undefined) return state
+  const moved = moveNode(state, id, previous.id)
+  if (moved === state) return state
+  if (previous.collapsed) return toggleCollapsed(moved, previous.id)
+  return moved
+}
+
+/**
+ * Move `id` one level out, placing it just after its former parent (the
+ * outliner "outdent"). A top-level node has nowhere further to go.
+ */
+export function outdentNode(state: MapState, id: string): MapState {
+  const node = state.nodes.find((entry) => entry.id === id)
+  if (node === undefined || node.parentId === null) return state
+  const parent = state.nodes.find((entry) => entry.id === node.parentId)
+  if (parent === undefined || parent.parentId === null) return state
+  const grandparentId = parent.parentId
+  const uncles = childrenOf(state.nodes, grandparentId)
+  const parentIndex = uncles.findIndex((entry) => entry.id === parent.id)
+  const before = uncles[parentIndex + 1]?.id
+  return moveNode(state, id, grandparentId, before)
 }
 
 /** Serialise one node and its descendants as an indented Markdown outline. */

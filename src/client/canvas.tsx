@@ -28,13 +28,14 @@ import { format, type Translate } from './text.js'
 import {
   addChild,
   addSibling,
-  boxHeight,
-  boxWidth,
   childrenOf,
   descendantsOf,
+  indentNode,
   layoutTree,
+  outdentNode,
   pathTo,
   removeNode,
+  reorderNode,
   rename,
   moveNode,
   setNote,
@@ -49,11 +50,14 @@ import {
   CloseGlyph,
   CopyGlyph,
   FitGlyph,
+  KeyboardGlyph,
   MapGlyph,
   Menu,
+  Modal,
   PanelGlyph,
   PencilGlyph,
   PlusGlyph,
+  RedoGlyph,
   SearchGlyph,
   StyleHost,
   TrashGlyph,
@@ -62,7 +66,6 @@ import {
   ZoomGlyph,
   type MenuItem,
 } from './ui.js'
-import type { Layout } from './tree.js'
 
 /** Viewport transform. */
 interface View {
@@ -73,7 +76,15 @@ interface View {
 
 /** Which node is being edited, and what kind of edit. */
 type Editing =
-  | { readonly kind: 'title'; readonly id: string; readonly value: string }
+  | {
+    readonly kind: 'title'
+    readonly id: string
+    readonly value: string
+    /** True only for a node created by this edit, so Esc can roll the add back. */
+    readonly isNew?: boolean
+    /** Where selection should return if this new node is cancelled. */
+    readonly returnTo?: string
+  }
   | { readonly kind: 'note'; readonly id: string; readonly value: string }
 
 /** A drag in progress. */
@@ -104,6 +115,66 @@ const BRANCH_COLORS = [
   'var(--mm-branch-6)',
 ] as const
 
+/** ARIA `aria-keyshortcuts` values shared by the canvas controls. */
+const KEYSHORTCUTS = {
+  undo: 'Control+Z Meta+Z',
+  redo: 'Control+Shift+Z Meta+Shift+Z Control+Y',
+  find: 'Control+F Meta+F',
+  save: 'Control+S Meta+S',
+  child: 'Tab',
+  sibling: 'Enter',
+  rename: 'F2',
+  delete: 'Delete Backspace',
+  collapse: 'Space',
+  menu: 'Shift+F10 ContextMenu',
+  help: '?',
+} as const
+
+/** Button zoom step: 5% per click, deliberately gentler than the old 10%. */
+const ZOOM_BUTTON_STEP = 0.05
+/** Maximum scale change from one wheel event, even for a coarse mouse wheel. */
+const WHEEL_ZOOM_MAX_STEP = 0.03
+/** Exponential wheel curve constant so trackpads produce fine-grained changes. */
+const WHEEL_ZOOM_SENSITIVITY = 0.0006
+
+/** Convert one wheel event into a small, smooth, bounded zoom factor. */
+function wheelZoomFactor(deltaY: number, deltaMode: number): number {
+  if (!Number.isFinite(deltaY) || deltaY === 0) return 1
+  // deltaMode: 0 = pixels (most browsers), 1 = lines (Firefox), 2 = pages.
+  const pixels = deltaMode === 1 ? deltaY * 16 : deltaMode === 2 ? deltaY * 400 : deltaY
+  const factor = Math.exp(-pixels * WHEEL_ZOOM_SENSITIVITY)
+  return Math.min(1 + WHEEL_ZOOM_MAX_STEP, Math.max(1 - WHEEL_ZOOM_MAX_STEP, factor))
+}
+
+/** One row of the shortcut guide. */
+interface ShortcutRow {
+  readonly keys: string
+  readonly label: string
+}
+
+/** The shortcut guide, built from the same dictionary as the controls. */
+function shortcutRows(t: Translate): readonly ShortcutRow[] {
+  return [
+    { keys: 'Enter', label: t('canvas.shortcuts.enter') },
+    { keys: 'Tab', label: t('canvas.child') },
+    { keys: `F2 / ${t('canvas.shortcuts.doubleClick')}`, label: t('canvas.rename') },
+    { keys: 'Alt + Enter', label: t('canvas.shortcuts.edit') },
+    { keys: 'Delete / Backspace', label: t('canvas.delete') },
+    { keys: 'Space', label: t('canvas.toggleCollapse') },
+    { keys: '↑ ↓ ← →', label: t('canvas.shortcuts.arrows') },
+    { keys: 'Alt + ↑ / ↓', label: t('canvas.shortcuts.reorder') },
+    { keys: 'Alt + →', label: t('canvas.shortcuts.indent') },
+    { keys: 'Alt + ←', label: t('canvas.shortcuts.outdent') },
+    { keys: 'Ctrl/⌘ + Z', label: t('canvas.undo') },
+    { keys: 'Ctrl/⌘ + Shift + Z / Ctrl + Y', label: t('canvas.redo') },
+    { keys: 'Ctrl/⌘ + F', label: t('canvas.find') },
+    { keys: 'Ctrl/⌘ + S', label: t('canvas.shortcuts.save') },
+    { keys: 'Shift + F10', label: t('canvas.shortcuts.menu') },
+    { keys: 'Escape', label: t('canvas.shortcuts.escape') },
+    { keys: '?', label: t('canvas.shortcuts.help') },
+  ]
+}
+
 /** The canvas props. */
 export interface CanvasProps {
   readonly api: ClientApi
@@ -131,15 +202,22 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const { editor, t } = props
   const state = editor.state
   const [selected, setSelected] = useState<string | null>(null)
-  const [editing, setEditing] = useState<Editing | null>(null)
+  const [editing, setEditingState] = useState<Editing | null>(null)
   const [view, setView] = useState<View>({ x: 40, y: 40, scale: 1 })
   const [drag, setDrag] = useState<Drag | null>(null)
   const [findOpen, setFindOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [drawer, setDrawer] = useState(false)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const [helpOpen, setHelpOpen] = useState(false)
   const [copied, setCopied] = useState(false)
+  const canvasRoot = useRef<HTMLDivElement | null>(null)
   const viewport = useRef<HTMLDivElement | null>(null)
+  const findInput = useRef<HTMLInputElement | null>(null)
+  /** Editing state mirrored so Enter + blur in the same tick cannot commit twice. */
+  const editingRef = useRef<Editing | null>(null)
+  /** Live drag data for the window-level release listener. */
+  const dragRef = useRef<Drag | null>(null)
   /** Set while a pan gesture is running. */
   const pan = useRef<{ x: number; y: number; originX: number; originY: number } | null>(null)
   /** The world position the selected node had before the last edit. */
@@ -150,10 +228,76 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const layout = useMemo(() => (state === null ? null : layoutTree(state.nodes)), [state])
   const rootId = useMemo(() => state?.nodes.find((node) => node.parentId === null)?.id ?? null, [state])
 
-  // Select the root when a map first loads, so the keyboard works immediately.
+  const changeEditing = useCallback((next: Editing | null): void => {
+    editingRef.current = next
+    setEditingState(next)
+  }, [])
+
+  const setDragState = useCallback((next: Drag | null): void => {
+    dragRef.current = next
+    setDrag(next)
+  }, [])
+
+  const focusViewport = useCallback((): void => {
+    viewport.current?.focus({ preventScroll: true })
+  }, [])
+
+  // Keep selection on a visible node: undo/redo or collapsing an ancestor can
+  // otherwise leave it pointing into a hidden branch, where keyboard edits
+  // would silently apply to something the user cannot see. When that happens,
+  // move selection to the nearest visible ancestor.
   useEffect(() => {
-    if (rootId !== null && (selected === null || layout?.byId.get(selected) === undefined)) setSelected(rootId)
-  }, [rootId, selected, layout])
+    if (layout === null || state === null) return
+    if (rootId === null) {
+      if (selected !== null) setSelected(null)
+      return
+    }
+    if (selected === null) {
+      setSelected(rootId)
+      return
+    }
+    const entry = layout.byId.get(selected)
+    if (entry === undefined) {
+      setSelected(rootId)
+      return
+    }
+    if (!entry.hidden) return
+    const path = pathTo(state.nodes, selected)
+    for (let index = path.length - 1; index >= 0; index -= 1) {
+      const ancestor = path[index]
+      if (ancestor === undefined) continue
+      if (layout.byId.get(ancestor.id)?.hidden === false) {
+        setSelected(ancestor.id)
+        return
+      }
+    }
+    setSelected(rootId)
+  }, [layout, rootId, selected, state])
+
+  // Close an edit whose node vanished or became hidden underneath it.
+  useEffect(() => {
+    if (editing === null || layout === null) return
+    const entry = layout.byId.get(editing.id)
+    if (entry === undefined || entry.hidden) changeEditing(null)
+  }, [changeEditing, editing, layout])
+
+  // Give the viewport keyboard focus whenever the map is (re)laid out — opening
+  // a map, folding, undo/redo — so single-key shortcuts keep working without
+  // an extra click. Never steal focus from a field the user is typing in.
+  useEffect(() => {
+    if (state === null || layout === null || layout.width === 0) return
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active.closest('.mm-canvas input, .mm-canvas textarea') !== null) return
+    viewport.current?.focus({ preventScroll: true })
+  }, [layout, state])
+
+  // If removing an edit field drops focus to <body>, put it back on the map so
+  // the next Tab/Enter (or Alt+Enter to edit again) still reaches the canvas.
+  useEffect(() => {
+    if (editing !== null) return
+    const active = document.activeElement
+    if (active === null || active === document.body) viewport.current?.focus({ preventScroll: true })
+  }, [editing])
 
   /**
    * Frame a freshly opened map — once.
@@ -227,9 +371,9 @@ export function Canvas(props: CanvasProps): JSX.Element {
       if (result.newNodeId === '') return
       editor.commit(result.state)
       setSelected(result.newNodeId)
-      setEditing({ kind: 'title', id: result.newNodeId, value: '' })
+      changeEditing({ kind: 'title', id: result.newNodeId, value: '', isNew: true, returnTo: parentId })
     })
-  }, [editor, state, withAnchor])
+  }, [changeEditing, editor, state, withAnchor])
 
   /** Add a sibling of the selected node and start editing it. */
   const addSiblingTo = useCallback((id: string): void => {
@@ -239,9 +383,9 @@ export function Canvas(props: CanvasProps): JSX.Element {
       if (result.newNodeId === '') return
       editor.commit(result.state)
       setSelected(result.newNodeId)
-      setEditing({ kind: 'title', id: result.newNodeId, value: '' })
+      changeEditing({ kind: 'title', id: result.newNodeId, value: '', isNew: true, returnTo: id })
     })
-  }, [editor, state, withAnchor])
+  }, [changeEditing, editor, state, withAnchor])
 
   /** Delete the selected node and its subtree. */
   const deleteSelected = useCallback((): void => {
@@ -257,7 +401,9 @@ export function Canvas(props: CanvasProps): JSX.Element {
     editor.commit(removeNode(state, selected))
     setSelected(parent)
     setDrawer(false)
-  }, [editor, selected, state, t])
+    changeEditing(null)
+    focusViewport()
+  }, [changeEditing, editor, focusViewport, selected, state, t])
 
   /** Copy the selected branch as Markdown. */
   const copyBranch = useCallback(async (): Promise<void> => {
@@ -279,15 +425,18 @@ export function Canvas(props: CanvasProps): JSX.Element {
     if (state === null) return
     const path = pathTo(state.nodes, id)
     const collapsed = path.filter((node) => node.collapsed && node.id !== id)
+    let next = state
     if (collapsed.length > 0) {
-      let next = state
       for (const node of collapsed) next = toggleCollapsed(next, node.id)
-      editor.commit(next)
+      if (next !== state) editor.commit(next)
     }
     setSelected(id)
     // After the reveal the node has real coordinates; centre it next frame.
+    // Use the *expanded* state: the old code measured the previous layout,
+    // where a hidden node only had its collapsed ancestor's placeholder
+    // position, so the centred view could land far away from the target.
     requestAnimationFrame(() => {
-      const entry = layoutTree(state.nodes).byId.get(id)
+      const entry = layoutTree(next.nodes).byId.get(id)
       const node = viewport.current
       if (entry === undefined || node === null) return
       const rect = node.getBoundingClientRect()
@@ -296,6 +445,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
         x: rect.width / 2 - entry.x * current.scale,
         y: rect.height / 2 - entry.y * current.scale,
       }))
+      node.focus({ preventScroll: true })
     })
   }, [editor, state])
 
@@ -321,104 +471,379 @@ export function Canvas(props: CanvasProps): JSX.Element {
     if (next !== undefined) setSelected(next.id)
   }, [selected, state])
 
-  // Canvas-wide keyboard handling.
-  useEffect(() => {
-    const node = viewport.current
-    if (node === null) return
-    const onKeyDown = (event: KeyboardEvent): void => {
-      // Never take a key while text is being entered anywhere, and never while
-      // an IME composition is running: that is what breaks Chinese input.
-      const target = event.target as HTMLElement | null
-      if (target !== null && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
-      if (event.isComposing || event.keyCode === 229) return
-      if (selected === null) return
-
-      switch (event.key) {
-        case 'Enter':
-          event.preventDefault()
-          if (selected === rootId) addChildTo(selected)
-          else addSiblingTo(selected)
-          return
-        case 'Tab':
-          event.preventDefault()
-          addChildTo(selected)
-          return
-        case 'F2':
-          event.preventDefault()
-          startEditingTitle(selected)
-          return
-        case 'Delete':
-        case 'Backspace':
-          event.preventDefault()
-          deleteSelected()
-          return
-        case 'ArrowUp':
-          event.preventDefault()
-          moveSelection('up')
-          return
-        case 'ArrowDown':
-          event.preventDefault()
-          moveSelection('down')
-          return
-        case 'ArrowLeft':
-          event.preventDefault()
-          moveSelection('left')
-          return
-        case 'ArrowRight':
-          event.preventDefault()
-          moveSelection('right')
-          return
-        default:
-          return
-      }
-    }
-    node.addEventListener('keydown', onKeyDown)
-    return () => { node.removeEventListener('keydown', onKeyDown) }
-    // `startEditingTitle` is defined below and captured through the closure; the
-    // dependency list stays on the values the handler actually reads.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addChildTo, addSiblingTo, deleteSelected, moveSelection, rootId, selected])
-
   /** Begin editing a node's title. */
-  function startEditingTitle(id: string): void {
+  const startEditingTitle = useCallback((id: string): void => {
     const node = state?.nodes.find((entry) => entry.id === id)
     if (node === undefined) return
-    setEditing({ kind: 'title', id, value: node.title })
-  }
+    // Any path into editing (double-click, menu, F2, Alt+Enter) also makes this
+    // the selected node, so finishing the edit keeps the keyboard on it.
+    setSelected(id)
+    changeEditing({ kind: 'title', id, value: node.title })
+  }, [changeEditing, state])
 
-  /** Commit the in-progress edit. */
-  const commitEditing = useCallback((): void => {
-    if (state === null || editing === null) return
-    if (editing.kind === 'title') {
-      const node = state.nodes.find((entry) => entry.id === editing.id)
-      const value = editing.value.trim()
-      if (node !== undefined && value === '') {
-        // An emptied title would render an unclickable box; fall back to a name.
-        editor.commit(rename(state, editing.id, t('canvas.emptyNode')))
-      } else if (node !== undefined && value !== node.title) {
-        editor.commit(rename(state, editing.id, value))
+  /**
+   * Apply the in-progress edit to the editor and return the committed state.
+   *
+   * A brand-new node's first title commit uses `replace` rather than `commit`,
+   * keeping "add + name" as one undo step; its initial add already recorded the
+   * pre-add document in history.
+   */
+  const commitEditingState = useCallback((): MapState | null => {
+    const active = editingRef.current
+    if (state === null || active === null) return null
+    let committed = state
+    if (active.kind === 'title') {
+      const node = state.nodes.find((entry) => entry.id === active.id)
+      if (node !== undefined) {
+        const value = active.value.trim()
+        // An emptied title falls back to its visible placeholder so every node
+        // has a real searchable/copyable title. For a new node this replacement
+        // still does not add a history step, so "add + confirm" stays one undo.
+        const nextTitle = value === ''
+          ? (node.parentId === null ? t('canvas.rootPlaceholder') : t('canvas.emptyNode'))
+          : value
+        if (nextTitle !== node.title) {
+          const next = rename(state, active.id, nextTitle)
+          if (next !== state) {
+            if (active.isNew === true) editor.replace(next)
+            else editor.commit(next)
+            committed = next
+          }
+        }
       }
     } else {
-      const node = state.nodes.find((entry) => entry.id === editing.id)
-      if (node !== undefined && editing.value !== node.note) {
-        editor.commit(setNote(state, editing.id, editing.value))
+      const node = state.nodes.find((entry) => entry.id === active.id)
+      if (node !== undefined && active.value !== node.note) {
+        const next = setNote(state, active.id, active.value)
+        if (next !== state) {
+          editor.commit(next)
+          committed = next
+        }
       }
     }
-    setEditing(null)
-  }, [editor, editing, state, t])
+    return committed
+  }, [editor, state, t])
+
+  /**
+   * Commit the in-progress edit once.
+   *
+   * Reading through `editingRef` makes Enter followed by the input's blur (or
+   * an unmount blur) idempotent. `expectedId` guards the narrow race where an
+   * old input's blur lands after Tab has already opened the new child's input.
+   */
+  const commitEditing = useCallback((refocus = false, expectedId?: string): void => {
+    const active = editingRef.current
+    if (active === null) return
+    if (expectedId !== undefined && active.id !== expectedId) return
+    commitEditingState()
+    changeEditing(null)
+    if (refocus) focusViewport()
+  }, [changeEditing, commitEditingState, focusViewport])
+
+  /**
+   * Tab inside a title field: commit that title and add a child in one action,
+   * then focus the new child's input. This is the mind-map flow users expect
+   * (type a topic → Tab → keep going deeper); previously Tab only moved focus.
+   * The second commit still uses the freshly committed state, so the title
+   * just typed is never lost from the child's parent.
+   */
+  const commitTitleAndAddChild = useCallback((id: string): void => {
+    const active = editingRef.current
+    if (active === null || active.kind !== 'title' || active.id !== id) return
+    const committed = commitEditingState()
+    if (committed === null) {
+      changeEditing(null)
+      focusViewport()
+      return
+    }
+    const child = addChild(committed, id)
+    if (child.newNodeId === '') {
+      changeEditing(null)
+      focusViewport()
+      return
+    }
+    withAnchor(id, () => {
+      editor.commit(child.state)
+      setSelected(child.newNodeId)
+      changeEditing({ kind: 'title', id: child.newNodeId, value: '', isNew: true, returnTo: id })
+    })
+  }, [changeEditing, commitEditingState, editor, focusViewport, withAnchor])
 
   /** Cancel the in-progress edit. */
   const cancelEditing = useCallback((): void => {
-    // A node created and left unnamed should not survive a cancel.
-    if (editing !== null && state !== null) {
-      const node = state.nodes.find((entry) => entry.id === editing.id)
-      if (node !== undefined && node.title === '' && editing.kind === 'title') {
-        editor.commit(removeNode(state, editing.id))
-        setSelected(node.parentId)
-      }
+    const active = editingRef.current
+    if (active === null) return
+    // Esc on a node that was just created rolls back that add (including any
+    // placeholder title) as a single undo step. The old code committed a
+    // deletion on top, leaving two history entries and an untitled ghost.
+    if (active.kind === 'title' && active.isNew === true && state !== null) {
+      const node = state.nodes.find((entry) => entry.id === active.id)
+      setSelected(active.returnTo ?? node?.parentId ?? null)
+      editor.undo()
     }
-    setEditing(null)
-  }, [editing, editor, state])
+    changeEditing(null)
+    focusViewport()
+  }, [changeEditing, editor, focusViewport, state])
+
+  /** Fold or expand one node with the same viewport anchor as the fold button. */
+  const toggleCollapsedNode = useCallback((id: string): void => {
+    if (state === null) return
+    if (childrenOf(state.nodes, id).length === 0) return
+    withAnchor(id, () => { editor.commit(toggleCollapsed(state, id)) })
+  }, [editor, state, withAnchor])
+
+  const closeFind = useCallback((): void => {
+    setFindOpen(false)
+    setQuery('')
+    focusViewport()
+  }, [focusViewport])
+
+  const openFind = useCallback((): void => {
+    if (findOpen) {
+      const input = findInput.current
+      input?.focus()
+      input?.select()
+      return
+    }
+    setFindOpen(true)
+  }, [findOpen])
+
+  // The find input mounts when the panel opens; focus/select after that commit.
+  useEffect(() => {
+    if (!findOpen) return
+    findInput.current?.focus()
+    findInput.current?.select()
+  }, [findOpen])
+
+  /** Close the node menu and give focus back to the map when nothing else took it. */
+  const closeMenu = useCallback((): void => {
+    setMenu(null)
+    window.requestAnimationFrame(() => {
+      const active = document.activeElement
+      // If a new menu has already opened and focused its first item (e.g. a
+      // right-click on another node while the old menu closes), leave it alone.
+      // Only pull focus back to the map when nothing else claimed it.
+      if (active === null || active === document.body) focusViewport()
+    })
+  }, [focusViewport])
+
+  /** Open the node menu at the selected node's on-screen corner (keyboard path). */
+  const openMenuForSelection = useCallback((): void => {
+    if (selected === null || state === null || layout === null) return
+    const entry = layout.byId.get(selected)
+    const node = viewport.current
+    if (entry === undefined || entry.hidden || node === null) return
+    const rect = node.getBoundingClientRect()
+    const width = entry.width
+    const height = entry.height
+    setMenu({
+      x: Math.round(rect.left + (entry.x + width) * view.scale + view.x),
+      y: Math.round(rect.top + (entry.y + height) * view.scale + view.y),
+    })
+  }, [layout, selected, state, view])
+
+  /** Keyboard router for the whole canvas surface. */
+  const onCanvasKeyDown = useCallback((event: KeyboardEvent): void => {
+    // Never take a key while an IME is composing: that is what breaks Chinese input.
+    if (event.isComposing || event.keyCode === 229 || event.key === 'Process') return
+    if (helpOpen || menu !== null || dragRef.current !== null) return
+
+    const target = event.target instanceof HTMLElement ? event.target : null
+    const textEntry = target !== null
+      && (target.isContentEditable
+        || target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]') !== null)
+    const mod = event.metaKey || event.ctrlKey
+    const key = event.key
+
+    // Save is a document-level action: intercept even while a field has focus
+    // so Ctrl/Cmd+S never opens the browser's "save page" dialog.
+    if (mod && !event.altKey && key.toLowerCase() === 's') {
+      event.preventDefault()
+      editor.retry()
+      return
+    }
+    // Text fields own their keys — native undo, word navigation, IME and
+    // clipboard semantics must survive untouched.
+    if (textEntry) return
+
+    if (!event.altKey && mod) {
+      const lower = key.toLowerCase()
+      if (lower === 'z') {
+        event.preventDefault()
+        changeEditing(null)
+        if (event.shiftKey) editor.redo()
+        else editor.undo()
+        return
+      }
+      if (lower === 'y' && !event.shiftKey) {
+        event.preventDefault()
+        changeEditing(null)
+        editor.redo()
+        return
+      }
+      if (lower === 'f' && !event.shiftKey) {
+        event.preventDefault()
+        openFind()
+        return
+      }
+      return
+    }
+    // Alt-modified chords are structural moves, handled below after the
+    // focused-control guard; Alt+Z/Y/F must not alias the plain shortcuts.
+    if (event.altKey && mod) return
+
+    // Let focused controls keep Enter/Space/arrow semantics. Without this guard
+    // Enter on a fold button both toggled the fold and added a node, and Delete
+    // on any toolbar control deleted the selected node.
+    const interactive = target?.closest(
+      'button, a, input, textarea, select, [role="menuitem"], [role="checkbox"], [role="button"], [role="switch"], [role="tab"]',
+    ) ?? null
+
+    if (key === 'Escape') {
+      if (editingRef.current !== null) {
+        event.preventDefault()
+        cancelEditing()
+      } else if (findOpen) {
+        event.preventDefault()
+        closeFind()
+      } else if (drawer) {
+        event.preventDefault()
+        setDrawer(false)
+        focusViewport()
+      }
+      return
+    }
+    if (interactive !== null) return
+    if (key === 'ContextMenu' || (event.shiftKey && key === 'F10')) {
+      if (selected !== null) {
+        event.preventDefault()
+        openMenuForSelection()
+      }
+      return
+    }
+    if (event.shiftKey && key === 'Tab') return
+    if (key === '?' && !event.altKey) {
+      event.preventDefault()
+      setHelpOpen(true)
+      return
+    }
+    if (selected === null) return
+
+    if (event.altKey) {
+      if (event.shiftKey || state === null) return
+      if (key === 'Enter') {
+        event.preventDefault()
+        if (!event.repeat) startEditingTitle(selected)
+        return
+      }
+      if (key !== 'ArrowUp' && key !== 'ArrowDown' && key !== 'ArrowLeft' && key !== 'ArrowRight') return
+      // Claim the chord even at a boundary (first sibling / top level), so
+      // Alt+Left cannot trigger the browser's Back navigation.
+      event.preventDefault()
+      let next = state
+      switch (key) {
+        case 'ArrowUp': next = reorderNode(state, selected, 'up'); break
+        case 'ArrowDown': next = reorderNode(state, selected, 'down'); break
+        case 'ArrowLeft': next = outdentNode(state, selected); break
+        case 'ArrowRight': next = indentNode(state, selected); break
+      }
+      if (next !== state) {
+        editor.commit(next)
+        setSelected(selected)
+      }
+      return
+    }
+
+    if (event.shiftKey) return
+    switch (key) {
+      case 'Enter':
+        event.preventDefault()
+        if (event.repeat) return
+        if (selected === rootId) addChildTo(selected)
+        else addSiblingTo(selected)
+        return
+      case 'Tab':
+        event.preventDefault()
+        if (event.repeat) return
+        addChildTo(selected)
+        return
+      case 'F2':
+        event.preventDefault()
+        startEditingTitle(selected)
+        return
+      case 'Delete':
+      case 'Backspace':
+        event.preventDefault()
+        if (event.repeat) return
+        deleteSelected()
+        return
+      case ' ':
+        event.preventDefault()
+        if (event.repeat) return
+        toggleCollapsedNode(selected)
+        return
+      case 'ArrowUp':
+        event.preventDefault()
+        moveSelection('up')
+        return
+      case 'ArrowDown':
+        event.preventDefault()
+        moveSelection('down')
+        return
+      case 'ArrowLeft':
+        event.preventDefault()
+        moveSelection('left')
+        return
+      case 'ArrowRight':
+        event.preventDefault()
+        moveSelection('right')
+        return
+      default:
+        return
+    }
+  }, [
+    addChildTo,
+    addSiblingTo,
+    cancelEditing,
+    changeEditing,
+    closeFind,
+    deleteSelected,
+    drawer,
+    editor,
+    findOpen,
+    focusViewport,
+    helpOpen,
+    menu,
+    moveSelection,
+    openFind,
+    openMenuForSelection,
+    rootId,
+    selected,
+    state,
+    startEditingTitle,
+    toggleCollapsedNode,
+  ])
+
+  /**
+   * A window-level listener, scoped to this canvas, fixes the focus-hole bug:
+   * when an edit input unmounts or the user clicks non-focusable canvas chrome,
+   * focus can fall to <body>, where React's bubbled onKeyDown never fires —
+   * Tab then moved focus instead of adding a child. Events from other panels
+   * (sidebar inputs/buttons) are deliberately ignored.
+   */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      const root = canvasRoot.current
+      if (root === null) return
+      const target = event.target
+      const inside = target instanceof Node && root.contains(target)
+      const unfocused = target === null || target === document.body || target === document.documentElement
+      if (!inside && !unfocused) return
+      onCanvasKeyDown(event)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => { window.removeEventListener('keydown', onKey) }
+  }, [onCanvasKeyDown])
 
   // Pointer handling: pan on the background, drag nodes.
   const onPointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>): void => {
@@ -431,7 +856,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
     const node = viewport.current
     if (node === null) return
     pan.current = { x: event.clientX, y: event.clientY, originX: view.x, originY: view.y }
-    node.setPointerCapture(event.pointerId)
+    capturePointer(node, event.pointerId)
     node.dataset.panning = 'true'
   }, [view.x, view.y])
 
@@ -450,10 +875,33 @@ export function Canvas(props: CanvasProps): JSX.Element {
     pan.current = null
     const node = viewport.current
     if (node !== null) {
-      node.releasePointerCapture(event.pointerId)
+      releasePointerCapture(node, event.pointerId)
       delete node.dataset.panning
     }
   }, [])
+
+  const onPointerCancel = useCallback((event: React.PointerEvent<HTMLDivElement>): void => {
+    if (pan.current !== null) {
+      pan.current = null
+      const node = viewport.current
+      if (node !== null) {
+        releasePointerCapture(node, event.pointerId)
+        delete node.dataset.panning
+      }
+    }
+    if (dragRef.current !== null) setDragState(null)
+  }, [setDragState])
+
+  const onLostPointerCapture = useCallback((): void => {
+    if (pan.current !== null) {
+      pan.current = null
+      const node = viewport.current
+      if (node !== null) delete node.dataset.panning
+    }
+    // Releasing capture without a pointerup (browser gesture cancellation)
+    // must not leave a ghost drag active.
+    if (dragRef.current !== null) setDragState(null)
+  }, [setDragState])
 
   const onWheel = useCallback((event: React.WheelEvent<HTMLDivElement>): void => {
     const node = viewport.current
@@ -463,8 +911,9 @@ export function Canvas(props: CanvasProps): JSX.Element {
     const rect = node.getBoundingClientRect()
     const pointerX = event.clientX - rect.left
     const pointerY = event.clientY - rect.top
+    const factor = wheelZoomFactor(event.deltaY, event.deltaMode)
     setView((current) => {
-      const next = clampScale(current.scale * (event.deltaY < 0 ? 1.08 : 0.92))
+      const next = clampScale(current.scale * factor)
       // Zoom around the pointer so the point under the cursor stays put.
       return {
         scale: next,
@@ -513,15 +962,17 @@ export function Canvas(props: CanvasProps): JSX.Element {
     const node = viewport.current
     if (node === null) return
     setSelected(id)
+    focusViewport()
     const rect = node.getBoundingClientRect()
     const point = { x: (event.clientX - rect.left - view.x) / view.scale, y: (event.clientY - rect.top - view.y) / view.scale }
-    setDrag({ id, x: point.x, y: point.y, over: null, edge: null })
-    node.setPointerCapture(event.pointerId)
-  }, [view])
+    setDragState({ id, x: point.x, y: point.y, over: null, edge: null })
+    capturePointer(node, event.pointerId)
+  }, [focusViewport, setDragState, view])
 
   /** Track a drag and resolve its target. */
   const trackDrag = useCallback((event: React.PointerEvent<HTMLDivElement>): void => {
-    if (drag === null || layout === null || state === null) return
+    const active = dragRef.current
+    if (active === null || layout === null || state === null) return
     const node = viewport.current
     if (node === null) return
     const rect = node.getBoundingClientRect()
@@ -529,13 +980,13 @@ export function Canvas(props: CanvasProps): JSX.Element {
     const y = (event.clientY - rect.top - view.y) / view.scale
     // Hit-test against visible boxes only, and never against the dragged
     // subtree: the requirement forbids dropping a node into its own descendants.
-    const forbidden = new Set([drag.id, ...descendantsOf(state.nodes, drag.id).map((entry) => entry.id)])
+    const forbidden = new Set([active.id, ...descendantsOf(state.nodes, active.id).map((entry) => entry.id)])
     let over: string | null = null
     let edge: Drag['edge'] = null
     for (const entry of layout.visible) {
       if (forbidden.has(entry.node.id)) continue
-      const width = boxWidth(entry.node, (layout.childrenOf.get(entry.node.id) ?? []).length > 0)
-      const height = boxHeight(entry.node)
+      const width = entry.width
+      const height = entry.height
       if (x >= entry.x && x <= entry.x + width && y >= entry.y && y <= entry.y + height) {
         over = entry.node.id
         const relative = (y - entry.y) / height
@@ -544,23 +995,31 @@ export function Canvas(props: CanvasProps): JSX.Element {
         break
       }
     }
-    setDrag({ id: drag.id, x, y, over, edge })
-  }, [drag, layout, state, view])
+    setDragState({ id: active.id, x, y, over, edge })
+  }, [layout, setDragState, state, view])
 
   /** Finish a drag. */
   const endDrag = useCallback((): void => {
-    if (drag === null || state === null) {
-      setDrag(null)
-      return
-    }
-    const { id, over, edge } = drag
+    const active = dragRef.current
+    if (active === null) return
+    // Clear synchronously before committing: pointerup reaches the viewport's
+    // React handler and the window listener below in the same event dispatch.
+    // Both used to commit, recording a drag as two undo history entries.
+    dragRef.current = null
     setDrag(null)
+    if (state === null) return
+    const { id, over, edge } = active
     if (over === null || over === id) return
 
     if (edge === 'center') {
       // Make `over` the parent, appending at the end of its children.
-      const next = moveNode(state, id, over)
+      let next = moveNode(state, id, over)
       if (next !== state) {
+        // A collapsed destination would swallow the node the user just dragged;
+        // open it in the same gesture, as adding a child already does.
+        if (state.nodes.find((entry) => entry.id === over)?.collapsed === true) {
+          next = toggleCollapsed(next, over)
+        }
         withAnchor(over, () => { editor.commit(next) })
       }
       return
@@ -577,20 +1036,34 @@ export function Canvas(props: CanvasProps): JSX.Element {
     if (next !== state) {
       withAnchor(target.parentId, () => { editor.commit(next) })
     }
-  }, [drag, editor, state, withAnchor])
+  }, [editor, state, withAnchor])
 
-  // Escape cancels a drag; releasing outside the viewport ends it.
+  const cancelDrag = useCallback((): void => {
+    if (dragRef.current === null) return
+    setDragState(null)
+  }, [setDragState])
+
+  // Escape cancels a drag; releasing outside the viewport ends it. The pointer
+  // capture usually delivers pointerup to the viewport, but this window-level
+  // fallback covers releases outside the canvas; endDrag is guarded by dragRef
+  // so the two delivery paths cannot commit twice.
   useEffect(() => {
     if (drag === null) return
     const onUp = (): void => endDrag()
-    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') setDrag(null) }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || dragRef.current === null) return
+      event.preventDefault()
+      cancelDrag()
+    }
     window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
       window.removeEventListener('keydown', onKey)
     }
-  }, [drag, endDrag])
+  }, [cancelDrag, drag, endDrag])
 
   const matches = useMemo(() => {
     if (state === null || query.trim() === '') return []
@@ -605,13 +1078,17 @@ export function Canvas(props: CanvasProps): JSX.Element {
     if (target === undefined) return null
     return {
       x: target.x,
-      y: drag.edge === 'top' ? target.y - 6 : target.y + boxHeight(target.node) + 4,
-      width: boxWidth(target.node, (layout.childrenOf.get(target.node.id) ?? []).length > 0),
+      y: drag.edge === 'top' ? target.y - 6 : target.y + target.height + 4,
+      width: target.width,
     }
   }, [drag, layout])
+  const visibleNodeIds = useMemo(
+    () => new Set((layout?.visible ?? []).map((entry) => entry.node.id)),
+    [layout],
+  )
 
   return (
-    <div className="mm-canvas mm-root">
+    <div className="mm-canvas mm-root" ref={canvasRoot}>
       <StyleHost />
       <div className="mm-canvas__bar">
         <div className="mm-canvas__nav">
@@ -642,6 +1119,15 @@ export function Canvas(props: CanvasProps): JSX.Element {
           placeholder={t('canvas.untitledMap')}
           aria-label={t('library.title')}
           onChange={(event) => editor.setTitle(event.target.value)}
+          onBlur={() => { editor.finishTitleEdit() }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return
+            if (event.key === 'Enter' || event.key === 'Escape') {
+              event.preventDefault()
+              event.currentTarget.blur()
+              focusViewport()
+            }
+          }}
           maxLength={LIMITS.mapTitle}
           disabled={state === null}
         />
@@ -663,23 +1149,49 @@ export function Canvas(props: CanvasProps): JSX.Element {
           <button
             type="button"
             className="mm-btn mm-btn--icon mm-btn--ghost"
-            title={t('canvas.find')}
+            title={`${t('canvas.find')} · Ctrl/⌘ F`}
             aria-label={t('canvas.find')}
+            aria-keyshortcuts={KEYSHORTCUTS.find}
             aria-pressed={findOpen}
-            onClick={() => setFindOpen((open) => !open)}
+            onClick={() => { if (findOpen) closeFind(); else openFind() }}
           >
             <SearchGlyph />
           </button>
           <button
             type="button"
             className="mm-btn mm-btn--sm mm-btn--ghost"
-            onClick={editor.undo}
+            onClick={() => { changeEditing(null); editor.undo() }}
             disabled={!editor.canUndo}
-            title={t('canvas.undo')}
+            title={`${t('canvas.undo')} · Ctrl/⌘ Z`}
             aria-label={t('canvas.undo')}
+            aria-keyshortcuts={KEYSHORTCUTS.undo}
           >
             <UndoGlyph size={15} />
             <span>{t('canvas.undo')}</span>
+          </button>
+          <button
+            type="button"
+            className="mm-btn mm-btn--sm mm-btn--ghost"
+            onClick={() => { changeEditing(null); editor.redo() }}
+            disabled={!editor.canRedo}
+            title={`${t('canvas.redo')} · Ctrl/⌘ Shift Z`}
+            aria-label={t('canvas.redo')}
+            aria-keyshortcuts={KEYSHORTCUTS.redo}
+          >
+            <RedoGlyph size={15} />
+            <span>{t('canvas.redo')}</span>
+          </button>
+          <button
+            type="button"
+            className="mm-btn mm-btn--icon mm-btn--ghost"
+            title={`${t('canvas.shortcuts')} · ?`}
+            aria-label={t('canvas.shortcuts')}
+            aria-haspopup="dialog"
+            aria-expanded={helpOpen}
+            aria-keyshortcuts={KEYSHORTCUTS.help}
+            onClick={() => { setHelpOpen(true); focusViewport() }}
+          >
+            <KeyboardGlyph />
           </button>
         </div>
       </div>
@@ -689,6 +1201,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
           <div className="mm-find__field">
             <span className="mm-find__icon" aria-hidden="true"><SearchGlyph size={15} /></span>
             <input
+              ref={findInput}
               className="mm-input mm-find__input"
               autoFocus
               aria-label={t('canvas.find')}
@@ -696,8 +1209,15 @@ export function Canvas(props: CanvasProps): JSX.Element {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && matches[0] !== undefined) reveal(matches[0].id)
-                if (event.key === 'Escape') { setFindOpen(false); setQuery('') }
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return
+                if (event.key === 'Enter' && matches[0] !== undefined) {
+                  event.preventDefault()
+                  reveal(matches[0].id)
+                }
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  closeFind()
+                }
               }}
             />
             <span className="mm-find__count" aria-live="polite">
@@ -708,7 +1228,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
               className="mm-btn mm-btn--icon mm-btn--ghost mm-find__close"
               aria-label={t('canvas.close')}
               title={t('canvas.close')}
-              onClick={() => { setFindOpen(false); setQuery('') }}
+              onClick={closeFind}
             >
               <CloseGlyph size={14} />
             </button>
@@ -742,6 +1262,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
         onPointerDown={onPointerDown}
         onPointerMove={(event) => { onPointerMove(event); trackDrag(event) }}
         onPointerUp={(event) => { onPointerUp(event); endDrag() }}
+        onPointerCancel={onPointerCancel}
+        onLostPointerCapture={onLostPointerCapture}
         onWheel={onWheel}
       >
         {editor.loading ? (
@@ -764,10 +1286,10 @@ export function Canvas(props: CanvasProps): JSX.Element {
                 if (parentId === null) return null
                 const parent = layout.byId.get(parentId)
                 if (parent === undefined || parent.hidden) return null
-                const x1 = parent.x + boxWidth(parent.node, (layout.childrenOf.get(parent.node.id) ?? []).length > 0)
-                const y1 = parent.y + boxHeight(parent.node) / 2
+                const x1 = parent.x + parent.width
+                const y1 = parent.y + parent.height / 2
                 const x2 = entry.x
-                const y2 = entry.y + boxHeight(entry.node) / 2
+                const y2 = entry.y + entry.height / 2
                 const mid = (x1 + x2) / 2
                 const selectedEdge = selected !== null && (entry.node.id === selected || parentId === selected)
                 const accent = branchAccentOf(state, entry.node.id)
@@ -791,20 +1313,27 @@ export function Canvas(props: CanvasProps): JSX.Element {
                 dragging={drag?.id === entry.node.id}
                 dropTarget={drag?.over === entry.node.id && drag.edge === 'center'}
                 accent={accentOf(state, entry)}
-                hasChildren={childrenOf(state.nodes, entry.node.id).length > 0}
+                hasChildren={entry.hasChildren}
                 sourceReachable={props.revealSource !== undefined}
                 onSelect={() => setSelected(entry.node.id)}
                 onStartDrag={(event) => beginDrag(event, entry.node.id)}
-                onToggle={() => {
-                  withAnchor(entry.node.id, () => { editor.commit(toggleCollapsed(state, entry.node.id)) })
-                }}
+                onToggle={() => toggleCollapsedNode(entry.node.id)}
                 onEditTitle={() => startEditingTitle(entry.node.id)}
-                onEditChange={(value) => setEditing({ kind: 'title', id: entry.node.id, value })}
+                onEditChange={(value) => {
+                  const active = editingRef.current
+                  if (active !== null && active.kind === 'title' && active.id === entry.node.id) {
+                    changeEditing({ ...active, value })
+                  } else {
+                    changeEditing({ kind: 'title', id: entry.node.id, value })
+                  }
+                }}
                 onEditCommit={commitEditing}
+                onEditTab={() => commitTitleAndAddChild(entry.node.id)}
                 onEditCancel={cancelEditing}
                 onContextMenu={(event) => {
                   event.preventDefault()
                   setSelected(entry.node.id)
+                  focusViewport()
                   setMenu({ x: event.clientX, y: event.clientY })
                 }}
               />
@@ -823,11 +1352,11 @@ export function Canvas(props: CanvasProps): JSX.Element {
             node={selectedNode}
             t={t}
             editing={editing}
-            onChangeNote={(value) => setEditing({ kind: 'note', id: selectedNode.id, value })}
-            onCommit={commitEditing}
+            onChangeNote={(value) => changeEditing({ kind: 'note', id: selectedNode.id, value })}
+            onCommit={() => commitEditing(false, selectedNode.id)}
             onCancel={cancelEditing}
             onRevealSource={props.revealSource}
-            onClose={() => setDrawer(false)}
+            onClose={() => { setDrawer(false); focusViewport() }}
           />
         ) : null}
       </div>
@@ -841,6 +1370,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
               onClick={() => { if (selected !== null) addChildTo(selected) }}
               disabled={selected === null}
               title={`${t('canvas.child')} · Tab`}
+              aria-keyshortcuts={KEYSHORTCUTS.child}
             >
               <PlusGlyph size={15} />
               <span>{t('canvas.child')}</span>
@@ -851,6 +1381,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
               onClick={() => { if (selected !== null) addSiblingTo(selected) }}
               disabled={selected === null}
               title={`${t('canvas.sibling')} · Enter`}
+              aria-keyshortcuts={KEYSHORTCUTS.sibling}
             >
               <PlusGlyph size={15} />
               <span>{t('canvas.sibling')}</span>
@@ -864,6 +1395,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
               onClick={() => { if (selected !== null) startEditingTitle(selected) }}
               disabled={selected === null}
               title={`${t('canvas.rename')} · F2`}
+              aria-keyshortcuts={KEYSHORTCUTS.rename}
             >
               <PencilGlyph size={15} />
               <span>{t('canvas.rename')}</span>
@@ -871,7 +1403,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
             <button
               type="button"
               className="mm-dock__btn"
-              onClick={() => setDrawer((open) => !open)}
+              onClick={() => { setDrawer((open) => !open); focusViewport() }}
               disabled={selected === null}
               aria-pressed={drawer}
             >
@@ -881,7 +1413,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
             <button
               type="button"
               className="mm-dock__btn"
-              onClick={() => { void copyBranch() }}
+              onClick={() => { void copyBranch(); focusViewport() }}
               disabled={selected === null}
             >
               <CopyGlyph size={15} />
@@ -892,6 +1424,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
               className="mm-dock__btn mm-dock__btn--danger"
               onClick={deleteSelected}
               disabled={selected === null || selected === rootId}
+              title={`${t('canvas.delete')} · Delete`}
+              aria-keyshortcuts={KEYSHORTCUTS.delete}
             >
               <TrashGlyph size={15} />
               <span>{t('canvas.delete')}</span>
@@ -904,7 +1438,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
               className="mm-dock__icon"
               aria-label={t('canvas.zoomOut')}
               title={t('canvas.zoomOut')}
-              onClick={() => zoomBy(0.9)}
+              onClick={() => { zoomBy(1 - ZOOM_BUTTON_STEP); focusViewport() }}
             >
               <ZoomGlyph plus={false} />
             </button>
@@ -914,11 +1448,11 @@ export function Canvas(props: CanvasProps): JSX.Element {
               className="mm-dock__icon"
               aria-label={t('canvas.zoomIn')}
               title={t('canvas.zoomIn')}
-              onClick={() => zoomBy(1.1)}
+              onClick={() => { zoomBy(1 + ZOOM_BUTTON_STEP); focusViewport() }}
             >
               <ZoomGlyph plus />
             </button>
-            <button type="button" className="mm-dock__btn mm-dock__btn--fit" onClick={fit} title={t('canvas.fit')}>
+            <button type="button" className="mm-dock__btn mm-dock__btn--fit" onClick={() => { fit(); focusViewport() }} title={t('canvas.fit')}>
               <FitGlyph size={15} />
               <span>{t('canvas.fit')}</span>
             </button>
@@ -930,22 +1464,47 @@ export function Canvas(props: CanvasProps): JSX.Element {
         <Menu
           x={menu.x}
           y={menu.y}
-          onClose={() => setMenu(null)}
+          onClose={closeMenu}
           items={nodeMenuItems({
             state,
             id: selected,
             rootId,
+            visibleIds: visibleNodeIds,
             t,
-            editor,
             onAddChild: () => addChildTo(selected),
             onAddSibling: () => addSiblingTo(selected),
             onRename: () => startEditingTitle(selected),
-            onMoveTo: (parentId) => { withAnchor(parentId, () => { editor.commit(moveNode(state, selected, parentId)) }) },
-            onCopy: () => { void copyBranch() },
+            onToggle: () => toggleCollapsedNode(selected),
+            onMoveTo: (parentId) => {
+              let next = moveNode(state, selected, parentId)
+              if (next !== state && state.nodes.find((entry) => entry.id === parentId)?.collapsed === true) {
+                next = toggleCollapsed(next, parentId)
+              }
+              if (next !== state) withAnchor(parentId, () => { editor.commit(next) })
+              focusViewport()
+            },
+            onCopy: () => { void copyBranch(); focusViewport() },
             onDelete: deleteSelected,
           })}
         />
       )}
+
+      {helpOpen ? (
+        <Modal
+          title={t('canvas.shortcuts')}
+          onClose={() => setHelpOpen(false)}
+          closeLabel={t('canvas.close')}
+        >
+          <ul className="mm-shortcuts">
+            {shortcutRows(t).map((row) => (
+              <li key={row.keys} className="mm-shortcuts__row">
+                <span>{row.label}</span>
+                <span className="mm-shortcuts__keys"><kbd>{row.keys}</kbd></span>
+              </li>
+            ))}
+          </ul>
+        </Modal>
+      ) : null}
     </div>
   )
 }
@@ -955,32 +1514,38 @@ function nodeMenuItems(options: {
   readonly state: MapState
   readonly id: string
   readonly rootId: string | null
+  readonly visibleIds: ReadonlySet<string>
   readonly t: Translate
-  readonly editor: Editor
   readonly onAddChild: () => void
   readonly onAddSibling: () => void
   readonly onRename: () => void
+  readonly onToggle: () => void
   readonly onMoveTo: (parentId: string) => void
   readonly onCopy: () => void
   readonly onDelete: () => void
 }): MenuItem[] {
-  const { state, id, rootId, t, editor, onAddChild, onAddSibling, onRename, onMoveTo, onCopy, onDelete } = options
+  const { state, id, rootId, visibleIds, t, onAddChild, onAddSibling, onRename, onToggle, onMoveTo, onCopy, onDelete } = options
   const node = state.nodes.find((entry) => entry.id === id)
   const items: MenuItem[] = [
-    { label: t('canvas.child'), onSelect: onAddChild },
-    { label: t('canvas.sibling'), onSelect: onAddSibling },
-    { label: t('canvas.rename'), onSelect: onRename },
+    { label: t('canvas.child'), hint: 'Tab', onSelect: onAddChild },
+    { label: t('canvas.sibling'), hint: 'Enter', onSelect: onAddSibling },
+    { label: t('canvas.rename'), hint: 'F2', onSelect: onRename },
     { label: t('canvas.copy'), onSelect: onCopy },
-    {
-      label: node?.collapsed === true ? t('canvas.expand') : t('canvas.collapse'),
-      onSelect: () => { editor.commit(toggleCollapsed(state, id)) },
-    },
   ]
+  if (childrenOf(state.nodes, id).length > 0) {
+    items.push({
+      label: node?.collapsed === true ? t('canvas.expand') : t('canvas.collapse'),
+      hint: 'Space',
+      onSelect: onToggle,
+    })
+  }
   // "Move to…" is the menu alternative to dragging, which the requirement asks
   // for. Every node outside the moved node's own subtree is a legal target, and
   // the entries are ordered root-first so the list reads like the map.
   const forbidden = new Set([id, ...descendantsOf(state.nodes, id).map((entry) => entry.id)])
-  const targets = state.nodes.filter((candidate) => !forbidden.has(candidate.id))
+  // Only visible destinations are offered: moving under a collapsed branch
+  // would hide the node the user just chose and look like it disappeared.
+  const targets = state.nodes.filter((candidate) => !forbidden.has(candidate.id) && visibleIds.has(candidate.id))
   targets.forEach((candidate, index) => {
     items.push({
       label: `${t('canvas.moveTo')} ${candidate.title === '' ? t('canvas.emptyNode') : candidate.title}`,
@@ -989,7 +1554,7 @@ function nodeMenuItems(options: {
     })
   })
   if (id !== rootId) {
-    items.push({ label: t('canvas.delete'), danger: true, separated: true, onSelect: onDelete })
+    items.push({ label: t('canvas.delete'), hint: 'Delete', danger: true, separated: true, onSelect: onDelete })
   }
   return items
 }
@@ -1012,7 +1577,8 @@ function NodeBox(props: {
   readonly onToggle: () => void
   readonly onEditTitle: () => void
   readonly onEditChange: (value: string) => void
-  readonly onEditCommit: () => void
+  readonly onEditCommit: (refocus?: boolean, expectedId?: string) => void
+  readonly onEditTab: () => void
   readonly onEditCancel: () => void
   readonly onContextMenu: (event: React.MouseEvent<HTMLElement>) => void
 }): JSX.Element {
@@ -1034,8 +1600,8 @@ function NodeBox(props: {
     input.current?.select()
   }, [editingTitleId])
 
-  const width = boxWidth(node, props.hasChildren)
-  const height = boxHeight(node)
+  const width = entry.width
+  const height = entry.height
 
   return (
     <div
@@ -1053,12 +1619,21 @@ function NodeBox(props: {
       role="treeitem"
       aria-selected={props.selected}
       aria-level={entry.depth + 1}
-      aria-expanded={node.collapsed ? false : undefined}
+      aria-expanded={props.hasChildren ? !node.collapsed : undefined}
+      aria-keyshortcuts="F2 Alt+Enter"
       tabIndex={-1}
       onPointerDown={props.onStartDrag}
       onClick={(event) => { event.stopPropagation(); props.onSelect() }}
-      onDoubleClick={(event) => { event.stopPropagation(); props.onEditTitle() }}
-      onContextMenu={props.onContextMenu}
+      onDoubleClick={(event) => {
+        event.stopPropagation()
+        if ((event.target as HTMLElement).closest('input, button') !== null) return
+        props.onEditTitle()
+      }}
+      onContextMenu={(event) => {
+        // Inside a title field the native cut/copy/paste menu is the useful one.
+        if ((event.target as HTMLElement).closest('input, textarea') !== null) return
+        props.onContextMenu(event)
+      }}
     >
       {props.accent === null ? null : <span className="mm-node__accent" style={{ background: props.accent }} aria-hidden="true" />}
       <span className="mm-node__text" style={{ flex: 1 }}>
@@ -1068,13 +1643,31 @@ function NodeBox(props: {
             className="mm-node__input"
             value={props.editing.value}
             onChange={(event) => props.onEditChange(event.target.value)}
-            onBlur={props.onEditCommit}
+            onBlur={() => props.onEditCommit(false, node.id)}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) return
-              if (event.key === 'Enter') { event.preventDefault(); props.onEditCommit() }
-              if (event.key === 'Escape') { event.preventDefault(); props.onEditCancel() }
-              // Tab inside an edit is the user's: stop it from also adding a node.
-              if (event.key === 'Tab') event.stopPropagation()
+              if (event.key === 'Enter') {
+                // Key repeat from the Enter that created this field must not
+                // immediately confirm the still-empty title.
+                if (event.repeat) return
+                event.preventDefault()
+                event.stopPropagation()
+                props.onEditCommit(true, node.id)
+              }
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                event.stopPropagation()
+                props.onEditCancel()
+              }
+              if (event.key === 'Tab') {
+                event.stopPropagation()
+                // Modified Tab keeps browser focus navigation; plain Tab
+                // confirms the title and creates the child, the mind-map flow.
+                if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
+                event.preventDefault()
+                if (event.repeat) return
+                props.onEditTab()
+              }
             }}
             maxLength={LIMITS.title}
             aria-label={t('canvas.rename')}
@@ -1100,8 +1693,9 @@ function NodeBox(props: {
           <button
             type="button"
             className="mm-node__fold"
-            title={t('canvas.expand')}
+            title={`${t('canvas.expand')} · Space`}
             aria-label={t('canvas.expand')}
+            aria-keyshortcuts={KEYSHORTCUTS.collapse}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => { event.stopPropagation(); props.onToggle() }}
           >
@@ -1112,8 +1706,9 @@ function NodeBox(props: {
           <button
             type="button"
             className="mm-node__fold"
-            title={t('canvas.collapse')}
+            title={`${t('canvas.collapse')} · Space`}
             aria-label={t('canvas.collapse')}
+            aria-keyshortcuts={KEYSHORTCUTS.collapse}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => { event.stopPropagation(); props.onToggle() }}
           >
@@ -1191,7 +1786,7 @@ function DetailDrawer(props: {
           placeholder={t('canvas.note.placeholder')}
           maxLength={LIMITS.note}
           onChange={(event) => props.onChangeNote(event.target.value)}
-          onBlur={props.onCommit}
+          onBlur={() => props.onCommit()}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.keyCode === 229) return
             if (event.key === 'Escape') { event.preventDefault(); props.onCancel() }
@@ -1229,6 +1824,24 @@ function DetailDrawer(props: {
 /** Clamp the zoom to a usable range. */
 function clampScale(scale: number): number {
   return Math.min(2.4, Math.max(0.25, scale))
+}
+
+/** Pointer capture is optional in embedded/test DOMs; never let it break an edit. */
+function capturePointer(node: HTMLElement, pointerId: number): void {
+  try {
+    if (typeof node.setPointerCapture === 'function') node.setPointerCapture(pointerId)
+  } catch {
+    // Synthetic or already-released pointers can reject capture.
+  }
+}
+
+/** Release pointer capture, tolerating DOMs that do not implement it. */
+function releasePointerCapture(node: HTMLElement, pointerId: number): void {
+  try {
+    if (typeof node.releasePointerCapture === 'function') node.releasePointerCapture(pointerId)
+  } catch {
+    // The capture may already have been released by the browser.
+  }
 }
 
 /** The class for the save indicator. */

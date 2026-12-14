@@ -9,7 +9,7 @@
  * hands the component, so a missing business face fails here instead.
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { apply } from '../src/client/index.js'
 import type { ClientContext } from '../src/client/contracts.js'
@@ -62,7 +62,7 @@ function makeContext(overrides: {
   const tabTypes: Record<string, unknown>[] = []
   const ctx = {
     slots: {
-      inject: (slot: string, callback: () => unknown) => { callback(); return () => {} },
+      inject: (_slot: string, callback: () => unknown) => { callback(); return () => {} },
       register: (options: Record<string, unknown>, component: (props: Record<string, unknown>) => unknown) => {
         captured.push({ slot: String(options.name), options, component })
         return () => {}

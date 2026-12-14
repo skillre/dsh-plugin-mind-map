@@ -127,6 +127,26 @@ export function UndoGlyph({ size = 16 }: GlyphProps): JSX.Element {
   )
 }
 
+/** The mirror of the undo arrow, for redo. */
+export function RedoGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M10.2 2.8L13.4 6l-3.2 3.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M13 6H6.9a3.7 3.7 0 000 7.4h2.9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/** A tiny keyboard, for the shortcut guide button. */
+export function KeyboardGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="1.6" y="3.6" width="12.8" height="8.8" rx="2" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M4.3 6.3h.1M6.7 6.3h.1M9.1 6.3h.1M11.5 6.3h.1M4.3 8.5h.1M6.7 8.5h.1M9.1 8.5h.1M11.5 8.5h.1M5.2 10.4h5.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 /** A pencil, for renaming a node. */
 export function PencilGlyph({ size = 16 }: GlyphProps): JSX.Element {
   return (
@@ -350,6 +370,8 @@ export interface MenuItem {
   readonly danger?: boolean
   /** Draw a separator above this item. */
   readonly separated?: boolean
+  /** Optional keyboard hint shown on the right, e.g. `Tab` or `F2`. */
+  readonly hint?: string
 }
 
 /**
@@ -366,26 +388,37 @@ export function Menu(props: {
 }): JSX.Element {
   const [position, setPosition] = useState({ x: props.x, y: props.y })
   const menu = useRef<HTMLDivElement | null>(null)
+  const opener = useRef<Element | null>(null)
 
   // Keep the menu inside the window: a right-click near the bottom edge must not
   // open a menu the user cannot reach.
   useLayoutEffect(() => {
     const node = menu.current
     if (node === null) return
+    opener.current = document.activeElement
     const rect = node.getBoundingClientRect()
     const x = Math.min(props.x, window.innerWidth - rect.width - 8)
     const y = Math.min(props.y, window.innerHeight - rect.height - 8)
     if (x !== props.x || y !== props.y) setPosition({ x: Math.max(8, x), y: Math.max(8, y) })
+    // A menu opened from the keyboard (or a right click) owns focus while it is
+    // open, so arrow keys and Enter work without a mouse.
+    node.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
   }, [props.x, props.y])
 
   useEffect(() => {
+    const restoreFocus = (): void => {
+      const previous = opener.current
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true })
+    }
     const onPointerDown = (event: PointerEvent): void => {
       if (menu.current !== null && !menu.current.contains(event.target as Node)) props.onClose()
     }
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
+        event.preventDefault()
         event.stopPropagation()
         props.onClose()
+        restoreFocus()
       }
     }
     document.addEventListener('pointerdown', onPointerDown, true)
@@ -396,8 +429,37 @@ export function Menu(props: {
     }
   }, [props])
 
+  /** Roving focus inside the popup; Enter/Space activate a native button. */
+  const moveFocus = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    const node = menu.current
+    if (node === null) return
+    const items = [...node.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    if (items.length === 0) return
+    const current = items.indexOf(document.activeElement as HTMLElement)
+    let next = current
+    if (event.key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % items.length
+    else if (event.key === 'ArrowUp') next = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = items.length - 1
+    else if (event.key === 'Tab') {
+      // The popup is not modal: Tab closes it and lets focus continue naturally.
+      props.onClose()
+      return
+    } else {
+      return
+    }
+    event.preventDefault()
+    items[next]?.focus()
+  }
+
   return (
-    <div className="mm-menu mm-root" style={{ left: position.x, top: position.y }} ref={menu} role="menu">
+    <div
+      className="mm-menu mm-root"
+      style={{ left: position.x, top: position.y }}
+      ref={menu}
+      role="menu"
+      onKeyDown={moveFocus}
+    >
       {props.items.map((item, index) => (
         <div key={`${item.label}-${String(index)}`}>
           {item.separated === true ? <div className="mm-menu__sep" /> : null}
@@ -407,7 +469,8 @@ export function Menu(props: {
             className={item.danger === true ? 'mm-menu__item mm-menu__item--danger' : 'mm-menu__item'}
             onClick={() => { item.onSelect(); props.onClose() }}
           >
-            {item.label}
+            <span className="mm-menu__label">{item.label}</span>
+            {item.hint === undefined ? null : <span className="mm-menu__hint" aria-hidden="true">{item.hint}</span>}
           </button>
         </div>
       ))}

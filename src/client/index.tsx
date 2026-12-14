@@ -290,11 +290,19 @@ function CanvasHost(props: {
 
   const editor = useEditor(props.api, request?.workspaceId, request?.mapId)
 
-  // Once the map is in the editor the request has done its job; clearing it
-  // keeps a later remount from reopening a map the user navigated away from.
+  // Once *this request's* map is loaded the request has done its job; clearing
+  // it keeps a later remount from reopening a map the user navigated away from.
+  // Wait for editor.state to match the request: while another map loads, the
+  // previous state is briefly still non-null, and clearing on that old state
+  // lost the pending request if the canvas unmounted mid-load.
   useEffect(() => {
-    if (editor.state !== null && request !== null) clearOpenRequest()
-  }, [editor.state, request])
+    if (
+      request !== null
+      && !editor.loading
+      && editor.state !== null
+      && editor.state.id === request.mapId
+    ) clearOpenRequest()
+  }, [editor.loading, editor.state, request])
 
   return (
     <Canvas
