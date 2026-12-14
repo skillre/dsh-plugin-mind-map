@@ -1019,13 +1019,20 @@ function NodeBox(props: {
   const { entry, t } = props
   const node = entry.node
   const input = useRef<HTMLInputElement | null>(null)
+  /**
+   * Only the *start* of an edit may select the whole title. Depending on the
+   * editing object itself re-ran this effect after every keystroke, and the
+   * select-all that followed meant each new character replaced the previous
+   * one — typing 「新的节点」 left just 「点」. The id changes exactly when editing
+   * begins for a node (or moves to another node), not when its value changes.
+   */
+  const editingTitleId = props.editing?.kind === 'title' ? props.editing.id : null
 
   useLayoutEffect(() => {
-    if (props.editing?.kind === 'title') {
-      input.current?.focus()
-      input.current?.select()
-    }
-  }, [props.editing])
+    if (editingTitleId === null) return
+    input.current?.focus()
+    input.current?.select()
+  }, [editingTitleId])
 
   const width = boxWidth(node, props.hasChildren)
   const height = boxHeight(node)

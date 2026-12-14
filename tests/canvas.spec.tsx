@@ -181,6 +181,24 @@ describe('the canvas', () => {
     expect(editor.state?.nodes.length).toBe(4)
   })
 
+  it('keeps the caret while typing a title instead of re-selecting every keystroke', async () => {
+    const editor = editorFor(sample())
+    render(<Canvas {...canvasProps(editor)} />)
+    fireEvent.doubleClick(screen.getByText('B'))
+    const input = screen.getByLabelText('改名') as HTMLInputElement
+    // Entering edit mode selects the old title once; the next value change must
+    // not select it again, or each new character would replace the previous one.
+    const select = vi.spyOn(input, 'select')
+    fireEvent.change(input, { target: { value: '新标题' } })
+    expect(select).not.toHaveBeenCalled()
+    select.mockRestore()
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => {
+      expect(editor.state?.nodes.some((node) => node.title === '新标题')).toBe(true)
+    })
+    expect(screen.getByText('新标题')).toBeTruthy()
+  })
+
   it('undoes a whole gesture in one step', async () => {
     // The real hook, because undo depends on React state: a stub that does not
     // re-render would leave the button disabled and prove nothing.
