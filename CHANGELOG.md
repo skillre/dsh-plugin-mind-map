@@ -2,7 +2,7 @@
 
 版本变更记录。每个版本对应一个 `vX.Y.Z` tag，见 [Releases](https://github.com/skillre/dsh-plugin-mind-map/releases)。
 
-## Unreleased
+## 0.1.8
 
 ### 用户反馈修复
 
