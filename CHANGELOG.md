@@ -2,6 +2,26 @@
 
 版本变更记录。每个版本对应一个 `vX.Y.Z` tag，见 [Releases](https://github.com/skillre/dsh-plugin-mind-map/releases)。
 
+## 0.1.7
+
+- 修复：暗色主题下空状态的主按钮白底白字、几乎看不清。此前把
+  `--dsw-alias-brand-primary`（这是跟随主题反转的**文字**色，暗色下接近白色）
+  当作填充色，文字又写死为 `#fff`。现在使用宿主给填充按钮成对定义的
+  `--dsw-alias-button-primary-fill` / `--dsw-alias-label-primary-foreground`，
+  悬停使用 `--dsw-alias-button-primary-hover`；新增 `tests/styles.spec.ts`
+  锁定这对 token，避免回归。在宿主主题样式下实测，亮/暗两套主题的对比度都约为 18:1。
+- 整体重做导图库：品牌区与计数、最大宽度居中列、容器查询（窄栏单列，宽栏自动
+  2–3 列卡片）；空态换成随主题着色的示意图，并移除与空态重复的工具栏；加载骨架、
+  错误重试、搜索清除与无结果态、已归档开关（自绘复选框）、卡片悬浮与行菜单均重新设计。
+- 整体重做画布：面包屑顶栏、带状态点的保存提示、带祖先路径的悬浮查找面板、图标化
+  底部 Dock；根节点用主按钮色充当视觉锚点，其余节点以浅色分支线连接并带清晰的选中环；
+  详情抽屉与导入弹窗（关闭按钮、字段名、层级预览）同步改版。
+- 修复：初次打开较大的导图时视图不缩放、右侧被裁切，改为自动适配全图；同时修掉编辑
+  后整张图重新居中的问题——现在按导图 id 只取景一次，编辑时保持视口不动。
+- 新增 `library.subtitle`、`library.clearSearch`、`library.empty.archived*`、
+  `import.name`、`canvas.source.none` 等中英文案。
+- `docs/preview*.svg` 换成新界面的明色实际渲染图，插件详情页的预览不再展示旧版布局。
+
 ## 0.1.6
 
 - 修复：界面能显示后，导图库仍报

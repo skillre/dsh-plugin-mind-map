@@ -38,7 +38,10 @@ export interface ImportDialogProps {
 function PreviewRows({ entry, depth }: { readonly entry: OutlineEntry; readonly depth: number }): JSX.Element {
   return (
     <>
-      <div className="mm-preview__row" style={{ paddingLeft: depth * 16 }}>
+      <div
+        className={depth === 0 ? 'mm-preview__row mm-preview__row--root' : 'mm-preview__row'}
+        style={{ paddingLeft: depth * 16 + 8 }}
+      >
         <span className="mm-preview__bullet" aria-hidden="true">{depth === 0 ? '◆' : '·'}</span>
         <span>{entry.title}</span>
       </div>
@@ -90,6 +93,7 @@ export function ImportDialog(props: ImportDialogProps): JSX.Element {
     <Modal
       title={props.heading ?? t('import.title')}
       onClose={props.onClose}
+      closeLabel={t('canvas.close')}
       footer={
         <>
           {failure === null ? null : <span className="mm-hint mm-hint--error">{failure}</span>}
@@ -115,7 +119,7 @@ export function ImportDialog(props: ImportDialogProps): JSX.Element {
       {previewed && parsed !== null && parsed.ok ? (
         <>
           <div className="mm-field">
-            <label className="mm-field__label" htmlFor="mm-import-title">{t('library.title')}</label>
+            <label className="mm-field__label" htmlFor="mm-import-title">{t('import.name')}</label>
             <input
               id="mm-import-title"
               className="mm-input"

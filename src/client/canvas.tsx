@@ -47,9 +47,18 @@ import {
   BackGlyph,
   ChevronGlyph,
   CloseGlyph,
+  CopyGlyph,
+  FitGlyph,
+  MapGlyph,
   Menu,
+  PanelGlyph,
+  PencilGlyph,
+  PlusGlyph,
   SearchGlyph,
   StyleHost,
+  TrashGlyph,
+  UndoGlyph,
+  WarningGlyph,
   ZoomGlyph,
   type MenuItem,
 } from './ui.js'
@@ -79,8 +88,21 @@ interface Drag {
   readonly edge: 'top' | 'bottom' | 'center' | null
 }
 
-/** Which branch colours the depth-1 nodes cycle through. */
-const ACCENTS = ['#7c9cf5', '#7fc8a9', '#e3b341', '#d98cb3', '#9b8cf0', '#6fbfd1'] as const
+/**
+ * Which branch colours the tree cycles through.
+ *
+ * These are references to theme variables rather than literal hex values, so
+ * the same tree keeps a readable contrast in the light and the dark theme: the
+ * host's state palette already has a light and a dark value for each hue.
+ */
+const BRANCH_COLORS = [
+  'var(--mm-branch-1)',
+  'var(--mm-branch-2)',
+  'var(--mm-branch-3)',
+  'var(--mm-branch-4)',
+  'var(--mm-branch-5)',
+  'var(--mm-branch-6)',
+] as const
 
 /** The canvas props. */
 export interface CanvasProps {
@@ -122,6 +144,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const pan = useRef<{ x: number; y: number; originX: number; originY: number } | null>(null)
   /** The world position the selected node had before the last edit. */
   const anchor = useRef<{ id: string; screenX: number; screenY: number } | null>(null)
+  /** The map whose initial framing has already run. */
+  const framedFor = useRef<string | null>(null)
 
   const layout = useMemo(() => (state === null ? null : layoutTree(state.nodes)), [state])
   const rootId = useMemo(() => state?.nodes.find((node) => node.parentId === null)?.id ?? null, [state])
@@ -131,21 +155,37 @@ export function Canvas(props: CanvasProps): JSX.Element {
     if (rootId !== null && (selected === null || layout?.byId.get(selected) === undefined)) setSelected(rootId)
   }, [rootId, selected, layout])
 
-  /** Centre a fresh map in the viewport. */
+  /**
+   * Frame a freshly opened map — once.
+   *
+   * The previous version re-centred on every layout change (and also tried to
+   * anchor the selection after an edit), so adding a node could move the whole
+   * map. The map id remembers which document has been framed; edits reuse the
+   * current view. A map wider than the panel is scaled down to fit instead of
+   * being cropped at the right edge.
+   */
   useEffect(() => {
-    if (layout === null || layout.width === 0) return
+    if (layout === null || state === null || layout.width === 0) return
+    if (framedFor.current === state.id) return
     const node = viewport.current
     if (node === null) return
     const rect = node.getBoundingClientRect()
-    // Only frame the map when it has never been framed in this mount; editing
-    // must not keep resetting the view.
-    if (anchor.current !== null) return
+    if (rect.width === 0 || rect.height === 0) return
+    const padX = 64
+    const padY = 56
+    const scale = clampScale(Math.min(
+      1,
+      (rect.width - padX * 2) / layout.width,
+      (rect.height - padY * 2) / layout.height,
+    ))
+    framedFor.current = state.id
+    anchor.current = null
     setView({
-      x: Math.max(32, (rect.width - layout.width * 0.9) / 2),
-      y: Math.max(32, (rect.height - layout.height * 0.9) / 2),
-      scale: 1,
+      scale,
+      x: Math.max(24, (rect.width - layout.width * scale) / 2),
+      y: Math.max(24, (rect.height - layout.height * scale) / 2),
     })
-  }, [layout])
+  }, [layout, state])
 
   /**
    * Keep the selected node under the same screen point across an edit.
@@ -574,12 +614,28 @@ export function Canvas(props: CanvasProps): JSX.Element {
     <div className="mm-canvas mm-root">
       <StyleHost />
       <div className="mm-canvas__bar">
-        <button type="button" className="mm-btn mm-btn--ghost" onClick={props.back} title={t('canvas.backSession')}>
-          <BackGlyph />
-        </button>
-        <button type="button" className="mm-btn" onClick={props.openLibrary} title={t('canvas.back')}>
-          {t('canvas.back')}
-        </button>
+        <div className="mm-canvas__nav">
+          <button
+            type="button"
+            className="mm-btn mm-btn--icon mm-btn--ghost"
+            onClick={props.back}
+            title={t('canvas.backSession')}
+            aria-label={t('canvas.backSession')}
+          >
+            <BackGlyph />
+          </button>
+          <button
+            type="button"
+            className="mm-canvas__library"
+            onClick={props.openLibrary}
+            title={t('canvas.back')}
+            aria-label={t('canvas.back')}
+          >
+            <MapGlyph size={15} />
+            <span>{t('library.title')}</span>
+          </button>
+          <span className="mm-canvas__slash" aria-hidden="true">/</span>
+        </div>
         <input
           className="mm-canvas__title"
           value={state?.title ?? ''}
@@ -589,62 +645,91 @@ export function Canvas(props: CanvasProps): JSX.Element {
           maxLength={LIMITS.mapTitle}
           disabled={state === null}
         />
-        <span className={saveClass(editor.save.state)}>{saveText(editor.save, t)}</span>
+        {editor.save.state === 'idle' ? null : (
+          <span
+            className={saveClass(editor.save.state)}
+            role="status"
+            aria-live="polite"
+            title={editor.save.message}
+          >
+            <span className="mm-canvas__saveDot" aria-hidden="true" />
+            {saveText(editor.save, t)}
+          </span>
+        )}
         {editor.save.state === 'failed' ? (
-          <button type="button" className="mm-btn" onClick={editor.retry}>{t('canvas.save.retry')}</button>
+          <button type="button" className="mm-btn mm-btn--sm" onClick={editor.retry}>{t('canvas.save.retry')}</button>
         ) : null}
-        <button
-          type="button"
-          className="mm-btn mm-btn--icon mm-btn--ghost"
-          title={t('canvas.find')}
-          aria-label={t('canvas.find')}
-          aria-pressed={findOpen}
-          onClick={() => setFindOpen((open) => !open)}
-        >
-          <SearchGlyph />
-        </button>
-        <button
-          type="button"
-          className="mm-btn"
-          onClick={editor.undo}
-          disabled={!editor.canUndo}
-          title={t('canvas.undo')}
-        >
-          {t('canvas.undo')}
-        </button>
+        <div className="mm-canvas__actions">
+          <button
+            type="button"
+            className="mm-btn mm-btn--icon mm-btn--ghost"
+            title={t('canvas.find')}
+            aria-label={t('canvas.find')}
+            aria-pressed={findOpen}
+            onClick={() => setFindOpen((open) => !open)}
+          >
+            <SearchGlyph />
+          </button>
+          <button
+            type="button"
+            className="mm-btn mm-btn--sm mm-btn--ghost"
+            onClick={editor.undo}
+            disabled={!editor.canUndo}
+            title={t('canvas.undo')}
+            aria-label={t('canvas.undo')}
+          >
+            <UndoGlyph size={15} />
+            <span>{t('canvas.undo')}</span>
+          </button>
+        </div>
       </div>
 
       {findOpen ? (
-        <div className="mm-find">
-          <SearchGlyph />
-          <input
-            className="mm-input"
-            autoFocus
-            placeholder={t('canvas.find.placeholder')}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && matches[0] !== undefined) reveal(matches[0].id)
-              if (event.key === 'Escape') { setFindOpen(false); setQuery('') }
-            }}
-          />
-          <span className="mm-find__count">
-            {query.trim() === '' ? '' : matches.length === 0 ? t('canvas.find.none') : String(matches.length)}
-          </span>
-          {matches.map((node) => (
+        <div className="mm-find" role="search">
+          <div className="mm-find__field">
+            <span className="mm-find__icon" aria-hidden="true"><SearchGlyph size={15} /></span>
+            <input
+              className="mm-input mm-find__input"
+              autoFocus
+              aria-label={t('canvas.find')}
+              placeholder={t('canvas.find.placeholder')}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && matches[0] !== undefined) reveal(matches[0].id)
+                if (event.key === 'Escape') { setFindOpen(false); setQuery('') }
+              }}
+            />
+            <span className="mm-find__count" aria-live="polite">
+              {query.trim() === '' || matches.length === 0 ? '' : String(matches.length)}
+            </span>
             <button
-              key={node.id}
               type="button"
-              className="mm-btn"
-              style={{ maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis' }}
-              onClick={() => reveal(node.id)}
+              className="mm-btn mm-btn--icon mm-btn--ghost mm-find__close"
+              aria-label={t('canvas.close')}
+              title={t('canvas.close')}
+              onClick={() => { setFindOpen(false); setQuery('') }}
             >
-              {node.title === '' ? t('canvas.emptyNode') : node.title}
+              <CloseGlyph size={14} />
             </button>
-          ))}
-          <button type="button" className="mm-btn mm-btn--icon mm-btn--ghost" aria-label={t('canvas.close')} onClick={() => { setFindOpen(false); setQuery('') }}>
-            <CloseGlyph />
-          </button>
+          </div>
+          {query.trim() === '' ? null : matches.length === 0 ? (
+            <div className="mm-find__empty">{t('canvas.find.none')}</div>
+          ) : (
+            <div className="mm-find__results">
+              {matches.map((node) => (
+                <button key={node.id} type="button" className="mm-find__hit" onClick={() => reveal(node.id)}>
+                  <span className="mm-find__hitIcon" aria-hidden="true"><MapGlyph size={14} /></span>
+                  <span className="mm-find__hitText">
+                    <span className="mm-find__hitTitle">
+                      {node.title === '' ? t('canvas.emptyNode') : node.title}
+                    </span>
+                    <span className="mm-find__hitPath">{pathLabel(state, node.id, t)}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       ) : null}
 
@@ -660,11 +745,17 @@ export function Canvas(props: CanvasProps): JSX.Element {
         onWheel={onWheel}
       >
         {editor.loading ? (
-          <div className="mm-notice">{t('canvas.loading')}</div>
+          <div className="mm-viewport__state" role="status">
+            <span className="mm-spinner" aria-hidden="true" />
+            <span>{t('canvas.loading')}</span>
+          </div>
         ) : editor.loadError !== null ? (
-          <div className="mm-notice mm-notice--error">{format(t('canvas.error'), { message: editor.loadError })}</div>
+          <div className="mm-viewport__state mm-viewport__state--error" role="alert">
+            <WarningGlyph size={18} />
+            <span>{format(t('canvas.error'), { message: editor.loadError })}</span>
+          </div>
         ) : state === null || layout === null ? (
-          <div className="mm-notice">{t('canvas.missing')}</div>
+          <div className="mm-viewport__state">{t('canvas.missing')}</div>
         ) : (
           <div className="mm-viewport__world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
             <svg className="mm-edges" width={layout.width + 200} height={layout.height + 200}>
@@ -679,10 +770,12 @@ export function Canvas(props: CanvasProps): JSX.Element {
                 const y2 = entry.y + boxHeight(entry.node) / 2
                 const mid = (x1 + x2) / 2
                 const selectedEdge = selected !== null && (entry.node.id === selected || parentId === selected)
+                const accent = branchAccentOf(state, entry.node.id)
                 return (
                   <path
                     key={`${parentId}-${entry.node.id}`}
                     className={selectedEdge ? 'mm-edge mm-edge--to-selected' : 'mm-edge'}
+                    style={accent === null ? undefined : ({ '--mm-edge-accent': accent } as React.CSSProperties)}
                     d={`M${String(x1)} ${String(y1)} C${String(mid)} ${String(y1)}, ${String(mid)} ${String(y2)}, ${String(x2)} ${String(y2)}`}
                   />
                 )
@@ -740,50 +833,96 @@ export function Canvas(props: CanvasProps): JSX.Element {
       </div>
 
       <div className="mm-canvas__foot">
-        <button
-          type="button"
-          className="mm-btn"
-          onClick={() => { if (selected !== null) addChildTo(selected) }}
-          disabled={selected === null}
-        >
-          {t('canvas.child')}
-        </button>
-        <button
-          type="button"
-          className="mm-btn"
-          onClick={() => { if (selected !== null) addSiblingTo(selected) }}
-          disabled={selected === null}
-        >
-          {t('canvas.sibling')}
-        </button>
-        <span className="mm-sep" />
-        <button
-          type="button"
-          className="mm-btn"
-          onClick={() => { if (selected !== null) startEditingTitle(selected) }}
-          disabled={selected === null}
-        >
-          {t('canvas.rename')}
-        </button>
-        <button type="button" className="mm-btn" onClick={() => setDrawer((open) => !open)} disabled={selected === null}>
-          {t('canvas.detail')}
-        </button>
-        <button type="button" className="mm-btn mm-btn--danger" onClick={deleteSelected} disabled={selected === null || selected === rootId}>
-          {t('canvas.delete')}
-        </button>
-        <span className="mm-sep" />
-        <button type="button" className="mm-btn" onClick={() => { void copyBranch() }} disabled={selected === null}>
-          {copied ? t('canvas.copied') : t('canvas.copy')}
-        </button>
-        <div className="mm-canvas__zoom">
-          <button type="button" className="mm-btn mm-btn--icon mm-btn--ghost" aria-label={t('canvas.zoomOut')} onClick={() => zoomBy(0.9)}>
-            <ZoomGlyph plus={false} />
-          </button>
-          <span className="mm-canvas__zoomValue">{String(Math.round(view.scale * 100))}%</span>
-          <button type="button" className="mm-btn mm-btn--icon mm-btn--ghost" aria-label={t('canvas.zoomIn')} onClick={() => zoomBy(1.1)}>
-            <ZoomGlyph plus />
-          </button>
-          <button type="button" className="mm-btn" onClick={fit}>{t('canvas.fit')}</button>
+        <div className="mm-dock" role="toolbar" aria-label={t('canvas.toolbar')}>
+          <div className="mm-dock__group">
+            <button
+              type="button"
+              className="mm-dock__btn mm-dock__btn--accent"
+              onClick={() => { if (selected !== null) addChildTo(selected) }}
+              disabled={selected === null}
+              title={`${t('canvas.child')} · Tab`}
+            >
+              <PlusGlyph size={15} />
+              <span>{t('canvas.child')}</span>
+            </button>
+            <button
+              type="button"
+              className="mm-dock__btn"
+              onClick={() => { if (selected !== null) addSiblingTo(selected) }}
+              disabled={selected === null}
+              title={`${t('canvas.sibling')} · Enter`}
+            >
+              <PlusGlyph size={15} />
+              <span>{t('canvas.sibling')}</span>
+            </button>
+          </div>
+          <span className="mm-dock__sep" aria-hidden="true" />
+          <div className="mm-dock__group">
+            <button
+              type="button"
+              className="mm-dock__btn"
+              onClick={() => { if (selected !== null) startEditingTitle(selected) }}
+              disabled={selected === null}
+              title={`${t('canvas.rename')} · F2`}
+            >
+              <PencilGlyph size={15} />
+              <span>{t('canvas.rename')}</span>
+            </button>
+            <button
+              type="button"
+              className="mm-dock__btn"
+              onClick={() => setDrawer((open) => !open)}
+              disabled={selected === null}
+              aria-pressed={drawer}
+            >
+              <PanelGlyph size={15} />
+              <span>{t('canvas.detail')}</span>
+            </button>
+            <button
+              type="button"
+              className="mm-dock__btn"
+              onClick={() => { void copyBranch() }}
+              disabled={selected === null}
+            >
+              <CopyGlyph size={15} />
+              <span>{copied ? t('canvas.copied') : t('canvas.copy')}</span>
+            </button>
+            <button
+              type="button"
+              className="mm-dock__btn mm-dock__btn--danger"
+              onClick={deleteSelected}
+              disabled={selected === null || selected === rootId}
+            >
+              <TrashGlyph size={15} />
+              <span>{t('canvas.delete')}</span>
+            </button>
+          </div>
+          <span className="mm-dock__sep" aria-hidden="true" />
+          <div className="mm-dock__zoom">
+            <button
+              type="button"
+              className="mm-dock__icon"
+              aria-label={t('canvas.zoomOut')}
+              title={t('canvas.zoomOut')}
+              onClick={() => zoomBy(0.9)}
+            >
+              <ZoomGlyph plus={false} />
+            </button>
+            <span className="mm-canvas__zoomValue">{String(Math.round(view.scale * 100))}%</span>
+            <button
+              type="button"
+              className="mm-dock__icon"
+              aria-label={t('canvas.zoomIn')}
+              title={t('canvas.zoomIn')}
+              onClick={() => zoomBy(1.1)}
+            >
+              <ZoomGlyph plus />
+            </button>
+            <button type="button" className="mm-dock__btn mm-dock__btn--fit" onClick={fit} title={t('canvas.fit')}>
+              <FitGlyph size={15} />
+              <span>{t('canvas.fit')}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -932,6 +1071,7 @@ function NodeBox(props: {
             }}
             maxLength={LIMITS.title}
             aria-label={t('canvas.rename')}
+            placeholder={t('canvas.emptyNode')}
           />
         ) : (
           <span className="mm-node__title">
@@ -981,9 +1121,24 @@ function NodeBox(props: {
 /** The accent colour for a node, by its branch. */
 function accentOf(state: MapState, entry: LayoutNode): string | null {
   if (entry.depth !== 1) return null
-  const siblings = childrenOf(state.nodes, entry.node.parentId ?? '')
-  const index = siblings.findIndex((node) => node.id === entry.node.id)
-  return ACCENTS[Math.max(0, index) % ACCENTS.length] ?? null
+  return branchAccentOf(state, entry.node.id)
+}
+
+/** The colour of the top-level branch a node belongs to, or `null` for the root. */
+function branchAccentOf(state: MapState, id: string): string | null {
+  const branch = pathTo(state.nodes, id)[1]
+  if (branch === undefined) return null
+  const siblings = childrenOf(state.nodes, branch.parentId ?? '')
+  const index = siblings.findIndex((node) => node.id === branch.id)
+  return BRANCH_COLORS[Math.max(0, index) % BRANCH_COLORS.length] ?? null
+}
+
+/** The ancestors of a search hit, root first, for the result row's second line. */
+function pathLabel(state: MapState | null, id: string, t: Translate): string {
+  if (state === null) return ''
+  const path = pathTo(state.nodes, id).slice(0, -1)
+  if (path.length === 0) return t('canvas.rootPlaceholder')
+  return path.map((node) => (node.title === '' ? t('canvas.emptyNode') : node.title)).join(' › ')
 }
 
 /** The detail drawer: note editing and source navigation. */
@@ -1001,14 +1156,24 @@ function DetailDrawer(props: {
   const note = props.editing?.kind === 'note' && props.editing.id === node.id ? props.editing.value : node.note
   return (
     <div className="mm-drawer" role="complementary" aria-label={t('canvas.detail')}>
+      <div className="mm-drawer__eyebrow">{t('canvas.detail')}</div>
       <div className="mm-drawer__head">
         <span className="mm-drawer__title">{node.title === '' ? t('canvas.emptyNode') : node.title}</span>
-        <button type="button" className="mm-btn mm-btn--icon mm-btn--ghost" aria-label={t('canvas.close')} onClick={props.onClose}>
-          <CloseGlyph />
+        <button
+          type="button"
+          className="mm-btn mm-btn--icon mm-btn--ghost"
+          aria-label={t('canvas.close')}
+          title={t('canvas.close')}
+          onClick={props.onClose}
+        >
+          <CloseGlyph size={15} />
         </button>
       </div>
       <div className="mm-field">
-        <label className="mm-field__label" htmlFor="mm-node-note">{t('canvas.note')}</label>
+        <div className="mm-field__top">
+          <label className="mm-field__label" htmlFor="mm-node-note">{t('canvas.note')}</label>
+          <span className="mm-field__count">{String(note.length)} / {String(LIMITS.note)}</span>
+        </div>
         <textarea
           id="mm-node-note"
           value={note}
@@ -1025,7 +1190,7 @@ function DetailDrawer(props: {
       <div className="mm-source">
         <span className="mm-source__label">{t('canvas.source')}</span>
         {node.source === null ? (
-          <span>—</span>
+          <span className="mm-source__empty">{t('canvas.source.none')}</span>
         ) : (
           <>
             <span className="mm-source__id">{node.source.messageId}</span>

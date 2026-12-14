@@ -108,6 +108,143 @@ export function ZoomGlyph({ plus }: { plus: boolean }): JSX.Element {
   )
 }
 
+/** A tick, for the custom checkbox. */
+export function CheckGlyph({ size = 12 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 12 12" fill="none" aria-hidden="true">
+      <path d="M2.5 6.2l2.3 2.3 4.7-5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/** A curved arrow, for undo. */
+export function UndoGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M5.8 2.8L2.6 6l3.2 3.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M3 6h6.1a3.7 3.7 0 010 7.4H6.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/** A pencil, for renaming a node. */
+export function PencilGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M10.9 2.6l2.5 2.5-7.5 7.5-3 .5.5-3 7.5-7.5zM9.6 3.9l2.5 2.5"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+/** A right-hand panel, for opening the node's detail drawer. */
+export function PanelGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="2" y="2.75" width="12" height="10.5" rx="2.2" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M9.7 2.75v10.5" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  )
+}
+
+/** Two overlapping sheets, for "copy as Markdown". */
+export function CopyGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="5.5" y="5.5" width="8" height="8" rx="1.8" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M10.5 5.5V4.3c0-.9-.7-1.6-1.6-1.6H4.3c-.9 0-1.6.7-1.6 1.6v4.6c0 .9.7 1.6 1.6 1.6h1.2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/** A wastebasket, for deleting a node. */
+export function TrashGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M2.8 4.4h10.4M6.2 4.4V3.1c0-.5.4-.9.9-.9h1.8c.5 0 .9.4.9.9v1.3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M4.2 4.4l.5 8c0 .8.7 1.4 1.5 1.4h3.6c.8 0 1.5-.6 1.5-1.4l.5-8" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M6.8 7v4M9.2 7v4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/** Four corner brackets, for "fit the whole map". */
+export function FitGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M2.5 6V3.5a1 1 0 011-1H6M10 2.5h2.5a1 1 0 011 1V6M13.5 10v2.5a1 1 0 01-1 1H10M6 13.5H3.5a1 1 0 01-1-1V10" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="5.3" y="5.3" width="5.4" height="5.4" rx="1.2" stroke="currentColor" strokeWidth="1.2" opacity=".55" />
+    </svg>
+  )
+}
+
+/** An outlined warning triangle, for error states. */
+export function WarningGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M8 2.2c.3 0 .6.2.8.6l5.4 9.2c.4.7-.1 1.5-.9 1.5H2.7c-.8 0-1.3-.8-.9-1.5l5.4-9.2c.2-.4.5-.6.8-.6z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M8 6.2v3.3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      <circle cx="8" cy="11.5" r=".8" fill="currentColor" />
+    </svg>
+  )
+}
+
+/** Three indented lines, for "paste an outline". */
+export function OutlineGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M2.5 3.5h11M6.5 8h7M6.5 12.5h7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      <circle cx="3.2" cy="8" r="1" fill="currentColor" />
+      <circle cx="3.2" cy="12.5" r="1" fill="currentColor" />
+    </svg>
+  )
+}
+
+/**
+ * The illustration the empty library shows.
+ *
+ * It is drawn, not a raster: the branch colours are the same theme-aware
+ * variables the canvas uses, so it sits correctly in both the light and dark
+ * theme and never picks up a white rectangle on a dark panel.
+ */
+export function EmptyMapArt(): JSX.Element {
+  return (
+    <svg className="mm-art" viewBox="0 0 224 142" fill="none" aria-hidden="true">
+      <g className="mm-art__links">
+        <path d="M143 71C158 71 154 37 170 37" />
+        <path d="M143 71H170" />
+        <path d="M143 71C158 71 154 105 170 105" />
+        <path d="M81 71C67 71 70 43 56 43" />
+        <path d="M81 71C67 71 70 101 56 101" />
+      </g>
+      <rect className="mm-art__root" x="81" y="53" width="62" height="36" rx="12" />
+      <rect className="mm-art__rootInk" x="94" y="63" width="36" height="6" rx="3" />
+      <rect className="mm-art__rootInk mm-art__rootInk--faint" x="94" y="73" width="22" height="4" rx="2" />
+
+      <rect className="mm-art__leaf mm-art__leaf--1" x="170" y="26" width="38" height="22" rx="8" />
+      <rect className="mm-art__leaf mm-art__leaf--2" x="170" y="60" width="44" height="22" rx="8" />
+      <rect className="mm-art__leaf mm-art__leaf--3" x="170" y="94" width="32" height="22" rx="8" />
+      <rect className="mm-art__leaf mm-art__leaf--4" x="20" y="32" width="36" height="22" rx="8" />
+      <rect className="mm-art__leaf mm-art__leaf--5" x="26" y="90" width="30" height="22" rx="8" />
+
+      <circle className="mm-art__dot mm-art__dot--1" cx="177" cy="37" r="2.2" />
+      <circle className="mm-art__dot mm-art__dot--2" cx="177" cy="71" r="2.2" />
+      <circle className="mm-art__dot mm-art__dot--3" cx="177" cy="105" r="2.2" />
+      <circle className="mm-art__dot mm-art__dot--4" cx="27" cy="43" r="2.2" />
+      <circle className="mm-art__dot mm-art__dot--5" cx="33" cy="101" r="2.2" />
+
+      <circle className="mm-art__spark" cx="47" cy="18" r="2" />
+      <circle className="mm-art__spark mm-art__spark--faint" cx="192" cy="14" r="1.6" />
+      <circle className="mm-art__spark mm-art__spark--faint" cx="205" cy="126" r="2" />
+    </svg>
+  )
+}
+
 /**
  * A modal dialog.
  *
@@ -122,6 +259,8 @@ export function Modal(props: {
   readonly children: ReactNode
   readonly footer?: ReactNode
   readonly labelId?: string
+  /** Accessible label for the corner close button. */
+  readonly closeLabel?: string
 }): JSX.Element {
   const dialog = useRef<HTMLDivElement | null>(null)
   const opener = useRef<Element | null>(null)
@@ -130,7 +269,11 @@ export function Modal(props: {
     opener.current = document.activeElement
     const node = dialog.current
     if (node !== null) {
+      // The first field in the body wins over the corner close button: opening
+      // "Import" should put the cursor in the textarea, not on "Close".
       const first = node.querySelector<HTMLElement>(
+        '.mm-modal__body textarea, .mm-modal__body input, .mm-modal__body button:not([disabled])',
+      ) ?? node.querySelector<HTMLElement>(
         'input, textarea, button:not([disabled]), [tabindex]:not([tabindex="-1"])',
       )
       first?.focus()
@@ -182,7 +325,17 @@ export function Modal(props: {
         aria-label={props.title}
         ref={dialog}
       >
-        <div className="mm-modal__title">{props.title}</div>
+        <div className="mm-modal__head">
+          <div className="mm-modal__title">{props.title}</div>
+          <button
+            type="button"
+            className="mm-modal__close"
+            aria-label={props.closeLabel ?? props.title}
+            onClick={props.onClose}
+          >
+            <CloseGlyph size={15} />
+          </button>
+        </div>
         <div className="mm-modal__body">{props.children}</div>
         {props.footer === undefined ? null : <div className="mm-modal__foot">{props.footer}</div>}
       </div>

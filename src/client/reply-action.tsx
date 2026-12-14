@@ -73,7 +73,7 @@ export function ReplyAction(props: ReplyActionProps): JSX.Element {
       <StyleHost />
       <button
         type="button"
-        className="mm-btn mm-btn--ghost"
+        className="mm-btn mm-btn--sm mm-btn--ghost mm-replyAction"
         title={t('import.fromReply')}
         onClick={() => { void start() }}
         disabled={pending.kind === 'loading'}

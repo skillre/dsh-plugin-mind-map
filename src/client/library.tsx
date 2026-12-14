@@ -8,10 +8,18 @@
  * - "the narrow column finds a map; the wide canvas edits it" — this panel only
  *   lists, searches and creates; opening a map calls `ctx.layout.selectPanel`,
  *   which hands the editing to the `main` slot;
- * - "empty list offers New and Paste" — the empty state carries both.
+ * - "empty list offers New and Paste" — the empty state carries a small
+ *   illustration, both actions, and a keyboard hint, instead of repeating the
+ *   toolbar that sits above it.
+ *
+ * Layout: the tab is often a narrow column, but the host lets the user drag it
+ * much wider. Content therefore lives in a centred, width-capped column and the
+ * card list switches to a grid through a container query; nothing stretches
+ * across a maximised panel any more.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import type { MindMapSummary } from '../types.js'
 import { LIMITS } from '../types.js'
 import type { ClientApi } from './api.js'
@@ -19,11 +27,16 @@ import { MindMapApiError } from './api.js'
 import type { ClientLocaleLike, UseSidebarRightTabInfo } from './contracts.js'
 import { format, type Translate } from './text.js'
 import {
+  CheckGlyph,
+  CloseGlyph,
+  EmptyMapArt,
   MapGlyph,
   MoreGlyph,
+  OutlineGlyph,
   PlusGlyph,
   SearchGlyph,
   StyleHost,
+  WarningGlyph,
   formatWhen,
 } from './ui.js'
 import { ImportDialog } from './import-dialog.js'
@@ -97,17 +110,19 @@ export function LibraryPanel(props: LibraryProps): JSX.Element {
 
   useEffect(() => { void refresh() }, [refresh])
 
+  const maps = load.status === 'ready' ? load.maps : []
+  const hasMaps = maps.length > 0
+  const archivedCount = maps.filter((map) => map.archived).length
+  const atLimit = maps.length >= LIMITS.mapsPerWorkspace
+
   const filtered = useMemo(() => {
-    if (load.status !== 'ready') return []
     const needle = query.trim().toLowerCase()
-    return load.maps.filter((map) => {
+    return maps.filter((map) => {
       if (!showArchived && map.archived) return false
       if (needle === '') return true
       return map.title.toLowerCase().includes(needle)
     })
-  }, [load, query, showArchived])
-
-  const archivedCount = load.status === 'ready' ? load.maps.filter((map) => map.archived).length : 0
+  }, [maps, query, showArchived])
 
   /** Open one map on the wide canvas. */
   const open = useCallback((id: string): void => {
@@ -161,132 +176,214 @@ export function LibraryPanel(props: LibraryProps): JSX.Element {
   return (
     <div className="mm-library mm-root">
       <StyleHost />
-      <div className="mm-library__head">
-        <span className="mm-card__glyph" aria-hidden="true"><MapGlyph size={18} /></span>
-        <span className="mm-library__title">{t('library.title')}</span>
-        <button
-          type="button"
-          className="mm-btn mm-btn--icon mm-btn--ghost"
-          title={t('library.new')}
-          aria-label={t('library.new')}
-          onClick={() => { void createBlank() }}
-          disabled={workspaceId === undefined || busy || load.status === 'ready' && load.maps.length >= LIMITS.mapsPerWorkspace}
-        >
-          <PlusGlyph />
-        </button>
-      </div>
-
-      <div className="mm-library__tools">
-        <label className="mm-sr" htmlFor="mm-library-search">{t('library.search')}</label>
-        <div style={{ position: 'relative' }}>
-          <span
-            aria-hidden="true"
-            style={{ position: 'absolute', left: 8, top: 7, color: 'var(--dsw-alias-label-secondary)', pointerEvents: 'none' }}
-          >
-            <SearchGlyph size={15} />
-          </span>
-          <input
-            id="mm-library-search"
-            className="mm-input"
-            style={{ paddingLeft: 28 }}
-            placeholder={t('library.search')}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </div>
-        <div className="mm-library__actions">
-          <button type="button" className="mm-btn" onClick={() => { void createBlank() }} disabled={workspaceId === undefined || busy}>
-            {t('library.new')}
-          </button>
-          <button type="button" className="mm-btn" onClick={() => setImporting(true)} disabled={workspaceId === undefined}>
-            {t('library.paste')}
-          </button>
-        </div>
-      </div>
-
-      {archivedCount > 0 ? (
-        <label className="mm-library__toggle">
-          <input
-            type="checkbox"
-            checked={showArchived}
-            onChange={(event) => setShowArchived(event.target.checked)}
-          />
-          {showArchived ? t('library.hideArchived') : `${t('library.showArchived')} (${String(archivedCount)})`}
-        </label>
-      ) : null}
-
-      <div className="mm-library__list" role="list">
-        {workspaceId === undefined ? (
-          <div className="mm-notice">{t('library.noWorkspace')}</div>
-        ) : load.status === 'loading' || load.status === 'idle' ? (
-          <div className="mm-notice">{t('library.loading')}</div>
-        ) : load.status === 'failed' ? (
-          <div className="mm-notice mm-notice--error">
-            {format(t('library.error'), { message: load.message })}
-            <div style={{ marginTop: 8 }}>
-              <button type="button" className="mm-btn" onClick={() => { void refresh() }}>{t('library.retry')}</button>
-            </div>
+      <header className="mm-library__head">
+        <div className="mm-library__brand">
+          <span className="mm-library__mark" aria-hidden="true"><MapGlyph size={17} /></span>
+          <div className="mm-library__heading">
+            <span className="mm-library__title">{t('library.title')}</span>
+            <span className="mm-library__subtitle">{t('library.subtitle')}</span>
           </div>
-        ) : filtered.length === 0 ? (
-          <div className="mm-empty">
-            <div className="mm-empty__title">
-              {query.trim() === '' ? t('library.empty.title') : t('library.empty.search')}
+        </div>
+        {hasMaps ? (
+          <span className="mm-count" title={format(t('library.count'), { count: maps.length })}>
+            {String(maps.length)}
+          </span>
+        ) : null}
+      </header>
+
+      <div className="mm-library__body">
+        <div className="mm-library__inner">
+          {workspaceId === undefined ? (
+            <div className="mm-notice mm-notice--info">
+              <span className="mm-notice__icon" aria-hidden="true"><MapGlyph size={15} /></span>
+              <span>{t('library.noWorkspace')}</span>
             </div>
-            {query.trim() === '' ? (
-              <>
-                <div className="mm-empty__body">{t('library.empty.body')}</div>
-                <div className="mm-empty__actions">
-                  <button type="button" className="mm-btn mm-btn--primary" onClick={() => { void createBlank() }} disabled={busy}>
-                    {t('library.new')}
-                  </button>
-                  <button type="button" className="mm-btn" onClick={() => setImporting(true)}>
-                    {t('library.paste')}
+          ) : load.status === 'loading' || load.status === 'idle' ? (
+            <>
+              <div className="mm-library__loading" role="status">
+                <span className="mm-spinner" aria-hidden="true" />
+                <span>{t('library.loading')}</span>
+              </div>
+              <div className="mm-skeletons" aria-hidden="true">
+                {[0, 1, 2].map((index) => (
+                  <div key={index} className="mm-skeleton">
+                    <span className="mm-skeleton__mark" />
+                    <span className="mm-skeleton__lines">
+                      <span className="mm-skeleton__line" />
+                      <span className="mm-skeleton__line mm-skeleton__line--short" />
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : load.status === 'failed' ? (
+            <div className="mm-state mm-state--error" role="alert">
+              <span className="mm-state__icon" aria-hidden="true"><WarningGlyph size={18} /></span>
+              <div className="mm-state__copy">
+                <div className="mm-state__text">{format(t('library.error'), { message: load.message })}</div>
+                <div className="mm-state__actions">
+                  <button type="button" className="mm-btn mm-btn--sm" onClick={() => { void refresh() }}>
+                    {t('library.retry')}
                   </button>
                 </div>
-              </>
-            ) : null}
-          </div>
-        ) : (
-          filtered.map((map) => (
-            <div
-              key={map.id}
-              role="listitem"
-              className="mm-card"
-              aria-current={false}
-              onClick={() => open(map.id)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  open(map.id)
-                }
-              }}
-              tabIndex={0}
-            >
-              <span className="mm-card__glyph" aria-hidden="true"><MapGlyph size={16} /></span>
-              <span className="mm-card__body">
-                <span className="mm-card__name">{map.title === '' ? t('canvas.emptyNode') : map.title}</span>
-                <span className="mm-card__meta">
-                  {format(t('library.nodes'), { count: map.nodeCount })}
-                  {' · '}
-                  {format(t('library.updated'), { when: formatWhen(map.updatedAt, localeOf(props.locale)) })}
-                </span>
-              </span>
-              {map.archived ? <span className="mm-card__tag">{t('library.archived')}</span> : null}
-              <button
-                type="button"
-                className="mm-btn mm-btn--icon mm-btn--ghost mm-card__menu"
-                aria-label={t('canvas.detail')}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
-                  setMenuFor({ id: map.id, x: rect.left, y: rect.bottom + 4 })
-                }}
-              >
-                <MoreGlyph />
-              </button>
+              </div>
             </div>
-          ))
-        )}
+          ) : (
+            <>
+              {hasMaps ? (
+                <div className="mm-library__tools">
+                  <div className="mm-search">
+                    <span className="mm-search__icon" aria-hidden="true"><SearchGlyph size={15} /></span>
+                    <label className="mm-sr" htmlFor="mm-library-search">{t('library.search')}</label>
+                    <input
+                      id="mm-library-search"
+                      className="mm-input mm-search__input"
+                      placeholder={t('library.search')}
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      onKeyDown={(event) => { if (event.key === 'Escape') setQuery('') }}
+                    />
+                    {query === '' ? null : (
+                      <button
+                        type="button"
+                        className="mm-search__clear"
+                        aria-label={t('library.clearSearch')}
+                        title={t('library.clearSearch')}
+                        onClick={() => setQuery('')}
+                      >
+                        <CloseGlyph size={13} />
+                      </button>
+                    )}
+                  </div>
+                  <div className="mm-library__actions">
+                    <button
+                      type="button"
+                      className="mm-btn mm-btn--primary mm-library__new"
+                      onClick={() => { void createBlank() }}
+                      disabled={workspaceId === undefined || busy || atLimit}
+                    >
+                      <PlusGlyph size={14} />
+                      {t('library.new')}
+                    </button>
+                    <button
+                      type="button"
+                      className="mm-btn"
+                      onClick={() => setImporting(true)}
+                      disabled={workspaceId === undefined}
+                    >
+                      <OutlineGlyph size={14} />
+                      {t('library.paste')}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {hasMaps && archivedCount > 0 ? (
+                <label className="mm-library__toggle">
+                  <input
+                    type="checkbox"
+                    className="mm-toggle__input"
+                    checked={showArchived}
+                    onChange={(event) => setShowArchived(event.target.checked)}
+                  />
+                  <span className="mm-toggle__box" aria-hidden="true"><CheckGlyph size={11} /></span>
+                  <span>
+                    {showArchived ? t('library.hideArchived') : `${t('library.showArchived')} (${archivedCount})`}
+                  </span>
+                </label>
+              ) : null}
+
+              {!hasMaps ? (
+                <div className="mm-empty">
+                  <div className="mm-empty__art"><EmptyMapArt /></div>
+                  <div className="mm-empty__title">{t('library.empty.title')}</div>
+                  <p className="mm-empty__body">{t('library.empty.body')}</p>
+                  <div className="mm-empty__actions">
+                    <button
+                      type="button"
+                      className="mm-btn mm-btn--primary"
+                      onClick={() => { void createBlank() }}
+                      disabled={busy || atLimit}
+                    >
+                      <PlusGlyph size={14} />
+                      {t('library.new')}
+                    </button>
+                    <button type="button" className="mm-btn" onClick={() => setImporting(true)}>
+                      <OutlineGlyph size={14} />
+                      {t('library.paste')}
+                    </button>
+                  </div>
+                  <div className="mm-empty__tip">
+                    <span><kbd>Tab</kbd> {t('canvas.child')}</span>
+                    <span className="mm-empty__tipDot" aria-hidden="true">·</span>
+                    <span><kbd>Enter</kbd> {t('canvas.sibling')}</span>
+                  </div>
+                </div>
+              ) : filtered.length === 0 && query.trim() !== '' ? (
+                <div className="mm-empty mm-empty--search">
+                  <div className="mm-empty__icon" aria-hidden="true"><SearchGlyph size={20} /></div>
+                  <div className="mm-empty__title">{t('library.empty.search')}</div>
+                  <button type="button" className="mm-btn mm-btn--sm" onClick={() => setQuery('')}>
+                    {t('library.clearSearch')}
+                  </button>
+                </div>
+              ) : filtered.length === 0 && archivedCount > 0 ? (
+                <div className="mm-empty mm-empty--search">
+                  <div className="mm-empty__icon" aria-hidden="true"><MapGlyph size={20} /></div>
+                  <div className="mm-empty__title">{t('library.empty.archivedTitle')}</div>
+                  <p className="mm-empty__body">
+                    {format(t('library.empty.archivedBody'), { count: archivedCount })}
+                  </p>
+                  <button type="button" className="mm-btn mm-btn--sm" onClick={() => setShowArchived(true)}>
+                    {t('library.showArchived')}
+                  </button>
+                </div>
+              ) : (
+                <div className="mm-library__list" role="list">
+                  {filtered.map((map) => (
+                    <div
+                      key={map.id}
+                      role="listitem"
+                      className="mm-card"
+                      onClick={() => open(map.id)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault()
+                          open(map.id)
+                        }
+                      }}
+                      tabIndex={0}
+                    >
+                      <span className="mm-card__glyph" aria-hidden="true"><MapGlyph size={16} /></span>
+                      <span className="mm-card__body">
+                        <span className="mm-card__name">{map.title === '' ? t('canvas.emptyNode') : map.title}</span>
+                        <span className="mm-card__meta">
+                          {format(t('library.nodes'), { count: map.nodeCount })}
+                          {' · '}
+                          {format(t('library.updated'), { when: formatWhen(map.updatedAt, localeOf(props.locale)) })}
+                        </span>
+                      </span>
+                      {map.archived ? <span className="mm-card__tag">{t('library.archived')}</span> : null}
+                      <button
+                        type="button"
+                        className="mm-btn mm-btn--icon mm-btn--ghost mm-card__menu"
+                        aria-label={t('canvas.detail')}
+                        title={t('canvas.detail')}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+                          setMenuFor({ id: map.id, x: rect.left, y: rect.bottom + 4 })
+                        }}
+                      >
+                        <MoreGlyph />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
       </div>
 
       {menuFor === null ? null : (
@@ -340,6 +437,7 @@ function RowMenu(props: {
       >
         {archived ? t('library.restore') : t('library.archive')}
       </button>
+      <div className="mm-menu__sep" aria-hidden="true" />
       <button
         type="button"
         role="menuitem"
@@ -357,7 +455,7 @@ function MenuHost(props: {
   readonly x: number
   readonly y: number
   readonly onClose: () => void
-  readonly children: React.ReactNode
+  readonly children: ReactNode
 }): JSX.Element {
   const ref = useRef<HTMLDivElement | null>(null)
   useEffect(() => {

@@ -1,0 +1,54 @@
+/**
+ * Guard rails for the theme tokens the chrome is painted with.
+ *
+ * The dark-theme primary button once came out white-on-white because it used
+ * `--dsw-alias-brand-primary` as a fill and a literal `#fff` as its text. That
+ * token is the primary *label* colour (it inverts with the theme); the host
+ * pairs `--dsw-alias-button-primary-fill` with
+ * `--dsw-alias-label-primary-foreground` for filled buttons. This test pins
+ * the pair so a later style cleanup cannot quietly swap the literal back in.
+ */
+
+import { describe, expect, it } from 'vitest'
+import { STYLES } from '../src/client/styles.js'
+
+/** The declarations of the first rule whose selector starts with `prefix`. */
+function declarations(prefix: string): string {
+  const start = STYLES.indexOf(prefix)
+  if (start === -1) throw new Error(`no rule starts with ${JSON.stringify(prefix)}`)
+  const open = STYLES.indexOf('{', start)
+  const close = STYLES.indexOf('}', open)
+  return STYLES.slice(open + 1, close)
+}
+
+describe('the stylesheet', () => {
+  it('paints the primary button with the host fill and foreground pair', () => {
+    const primary = declarations('.mm-btn--primary {')
+    expect(primary).toContain('background: var(--dsw-alias-button-primary-fill)')
+    expect(primary).toContain('color: var(--dsw-alias-label-primary-foreground)')
+    expect(primary).not.toMatch(/color:\s*(#fff\b|white\b)/i)
+    expect(primary).not.toContain('var(--dsw-alias-brand-primary)')
+  })
+
+  it('uses the host hover token for the filled button', () => {
+    const hover = declarations('.mm-btn--primary:hover')
+    expect(hover).toContain('background: var(--dsw-alias-button-primary-hover)')
+  })
+
+  it('does not hard-code the label colour for any filled surface', () => {
+    // Content colours (branch chips, shadows) may be literals; a `color:` on
+    // a filled button must not be.
+    expect(STYLES).not.toMatch(/\.mm-btn[^{}]*\{[^}]*color:\s*(?:#fff\b|white\b)/i)
+  })
+
+  it('keeps the wide-sidebar and narrow-canvas layouts responsive', () => {
+    expect(STYLES).toContain('container: mmlib / inline-size')
+    expect(STYLES).toContain('container: mmcanvas / inline-size')
+    expect(STYLES).toContain('@container mmlib')
+    expect(STYLES).toContain('@container mmcanvas')
+  })
+
+  it('honours the reduced-motion preference', () => {
+    expect(STYLES).toContain('@media (prefers-reduced-motion: reduce)')
+  })
+})

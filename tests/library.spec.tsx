@@ -89,10 +89,11 @@ describe('the library panel', () => {
 
   it('offers New and Paste when the workspace has no maps', async () => {
     render(<LibraryPanel {...libraryProps(apiWith([]))} />)
-    expect(await screen.findByText('这个工作区还没有导图')).toBeTruthy()
-    // The empty state and the toolbar each offer both actions.
-    expect(screen.getAllByText('新建导图').length).toBeGreaterThanOrEqual(2)
-    expect(screen.getAllByText('粘贴大纲').length).toBeGreaterThanOrEqual(2)
+    expect(await screen.findByText('从第一张导图开始')).toBeTruthy()
+    // One pair of actions only: the empty state replaces the toolbar, so the
+    // same two buttons are not repeated above and inside it.
+    expect(screen.getAllByText('新建导图')).toHaveLength(1)
+    expect(screen.getAllByText('粘贴大纲')).toHaveLength(1)
   })
 
   it('filters by name', async () => {
@@ -104,6 +105,16 @@ describe('the library panel', () => {
       expect(screen.queryByText('产品发布计划')).toBeNull()
       expect(screen.getByText('竞品调研')).toBeTruthy()
     })
+  })
+
+  it('clears a search that matched nothing without losing the list', async () => {
+    const api = apiWith([summary()])
+    render(<LibraryPanel {...libraryProps(api)} />)
+    await screen.findByText('产品发布计划')
+    fireEvent.change(screen.getByPlaceholderText('按名称搜索'), { target: { value: '没有这个' } })
+    expect(await screen.findByText('没有名称匹配的导图。')).toBeTruthy()
+    fireEvent.click(screen.getByText('清除搜索'))
+    expect(await screen.findByText('产品发布计划')).toBeTruthy()
   })
 
   it('reports a load failure with a retry', async () => {
@@ -132,8 +143,8 @@ describe('the library panel', () => {
     const api = apiWith([])
     const props = libraryProps(api)
     render(<LibraryPanel {...props} />)
-    await screen.findByText('这个工作区还没有导图')
-    fireEvent.click(screen.getAllByText('新建导图')[0] as HTMLElement)
+    await screen.findByText('从第一张导图开始')
+    fireEvent.click(screen.getByText('新建导图'))
     await waitFor(() => { expect(api.create).toHaveBeenCalled() })
     // The panel selects the canvas panel, which is the navigation contract.
     await waitFor(() => { expect(props.selectPanel).toHaveBeenCalled() })

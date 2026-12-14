@@ -233,6 +233,8 @@ describe('the canvas', () => {
     expect(screen.queryByText('A1')).toBeNull()
     fireEvent.click(screen.getByLabelText('查找节点'))
     fireEvent.change(screen.getByPlaceholderText('搜索节点标题'), { target: { value: 'A1' } })
+    // Each hit carries its lineage, so two same-named nodes stay distinguishable.
+    expect(await screen.findByText('Root › A')).toBeTruthy()
     fireEvent.click(await screen.findByText('A1'))
     await waitFor(() => {
       // Revealing expands the path, so the node is drawn again.
@@ -245,7 +247,7 @@ describe('the canvas', () => {
     const editor = editorFor(sample())
     render(<Canvas {...canvasProps(editor)} />)
     fireEvent.click(screen.getByText('Root'))
-    const remove = screen.getByText('删除节点') as HTMLButtonElement
+    const remove = screen.getByRole('button', { name: '删除节点' }) as HTMLButtonElement
     expect(remove.disabled).toBe(true)
   })
 })
