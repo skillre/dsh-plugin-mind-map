@@ -2,12 +2,30 @@
 
 版本变更记录。每个版本对应一个 `vX.Y.Z` tag，见 [Releases](https://github.com/skillre/dsh-plugin-mind-map/releases)。
 
+## 0.1.4
+
+- 修复：右侧栏打开后仍是空白（0.1.3 的判断是错的，此处更正）。
+  真实根因在打包配置：esbuild 用的是经典 JSX 运行时（`jsx: 'transform'`），
+  产出 `React.createElement(...)` 并要求 `React` 在作用域内；但源码用自动运行时
+  且从不 `import React`，浏览器模块表里也没有全局 `React`。于是产物在首次渲染就抛
+  `ReferenceError: React is not defined`，被 slot 错误边界捕获后渲染成空 div——
+  即看到的空白。
+- 打包改用 `jsx: 'automatic'`，`react/jsx-runtime` 作为外部依赖；产物里若再出现
+  `React.createElement` 则直接构建失败，该类错误不会再发布出去。
+- 新增 `tests/bundle.spec.tsx`：在只有 `window` 与模块表的干净作用域里加载真实
+  `lib/client.js` 并渲染。把打包配置改回经典运行时，该测试会以
+  `ReferenceError: React is not defined` 失败——此前所有测试都测源码，
+  而 vitest 用自动运行时，因此从未经过出问题的这条路径。
+
 ## 0.1.3
 
 - 修复：右侧栏打开后空白。tab body 读取 `props.hooks.tabInfo`，但注册时未声明
   `inject` 工厂，而 slot 运行时只把工厂返回值交给组件，导致 `props.hooks` 为
   undefined、读取即抛错、整个面板空白。三个注册现均声明 `inject`，且库面板在
   hook 上下文缺失时降级而不是崩溃。
+
+  这一条对现象的描述成立，但归因不成立：空白的实际原因是 JSX 运行时（见 0.1.4）。
+  注册声明 `inject` 本身仍然正确，保留。
 
 ## 0.1.2
 
