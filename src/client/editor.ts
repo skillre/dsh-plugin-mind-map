@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MindNode } from '../types.js'
 import { LIMITS } from '../types.js'
 import type { ClientApi } from './api.js'
+import { notifyMapsChanged } from './events.js'
 import type { MapState } from './tree.js'
 
 /** How many history steps are kept. */
@@ -127,6 +128,9 @@ export function useEditor(
       // A save that finished after newer edits must not mark those edits saved.
       const unchanged = latest.current === document
       setSave({ state: 'saved' })
+      // The library may still be mounted behind the canvas; announce the save
+      // so its list is fresh by the time the user returns to it.
+      notifyMapsChanged()
       if (unchanged) setDirty(false)
     } catch (error) {
       if (!alive.current) return

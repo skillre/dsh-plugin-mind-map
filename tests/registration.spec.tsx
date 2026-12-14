@@ -10,7 +10,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { apply } from '../src/client/index.js'
 import type { ClientContext } from '../src/client/contracts.js'
 
@@ -54,7 +54,10 @@ interface Captured {
  *
  * @returns the context and the captured registrations.
  */
-function makeContext(): { ctx: ClientContext, captured: Captured[], tabTypes: Record<string, unknown>[] } {
+function makeContext(overrides: {
+  readonly selectPanel?: (panelId: string | null) => void
+  readonly openTab?: (kind: string) => void
+} = {}): { ctx: ClientContext, captured: Captured[], tabTypes: Record<string, unknown>[] } {
   const captured: Captured[] = []
   const tabTypes: Record<string, unknown>[] = []
   const ctx = {
@@ -76,9 +79,9 @@ function makeContext(): { ctx: ClientContext, captured: Captured[], tabTypes: Re
         },
       },
     },
-    layout: { selectPanel: () => {}, beginNavigation: () => new AbortController().signal },
+    layout: { selectPanel: overrides.selectPanel ?? (() => {}), beginNavigation: () => new AbortController().signal },
     sidebarRightTabs: { register: (definition: Record<string, unknown>) => { tabTypes.push(definition); return () => {} } },
-    sidebarRight: { openTab: () => {}, isExpanded: () => true, toggleExpanded: () => {} },
+    sidebarRight: { openTab: overrides.openTab ?? (() => {}), isExpanded: () => true, toggleExpanded: () => {} },
     effect: (callback: () => unknown) => { const dispose = callback(); return typeof dispose === 'function' ? dispose : () => {} },
   } as unknown as ClientContext
   return { ctx, captured, tabTypes }
@@ -146,7 +149,9 @@ describe('client registration', () => {
     const props = {
       ...standardProps(),
       ...inject('s1'),
-      hooks: { tabInfo: () => tabInfo },
+      // The slot runtime evaluates the factory and hands the body the hook
+      // itself; `tabInfo` here is that hook (a function returning the info).
+      hooks: { tabInfo },
     }
     const Component = body.component as unknown as (input: typeof props) => JSX.Element
     render(<Component {...props} />)
@@ -181,6 +186,27 @@ describe('client registration', () => {
     render(<Component {...inject()} />)
     // The canvas without a request shows its own empty state, never a crash.
     expect(await screen.findByText('这张导图已不存在。')).toBeTruthy()
+  })
+
+  it('returns to the conversation before opening the library tab', async () => {
+    // A selected main panel unmounts the Session surface; sidebarRight.openTab
+    // throws in that state (`no session surface is mounted`). The breadcrumb
+    // must clear the main panel first and only then reopen the tab.
+    const calls: string[] = []
+    const { ctx, captured } = makeContext({
+      selectPanel: (panelId) => { calls.push(`select:${String(panelId)}`) },
+      openTab: (kind) => { calls.push(`open:${kind}`) },
+    })
+    apply(ctx)
+    const main = captured.find((entry) => entry.slot === 'main')
+    if (main === undefined) throw new Error('no main registration')
+    const inject = main.options.inject as () => Record<string, unknown>
+    const Component = main.component as unknown as (input: Record<string, unknown>) => JSX.Element
+    render(<Component {...inject()} />)
+    fireEvent.click(screen.getByLabelText('返回导图库'))
+    await waitFor(() => { expect(calls).toContain('open:mind-map') })
+    expect(calls[0]).toBe('select:null')
+    expect(calls.indexOf('select:null')).toBeLessThan(calls.indexOf('open:mind-map'))
   })
 
   it('renders the reply action with the message it was given', async () => {

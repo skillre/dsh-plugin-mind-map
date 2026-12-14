@@ -20,8 +20,16 @@
   后整张图重新居中的问题——现在按导图 id 只取景一次，编辑时保持视口不动。
 - 修复：节点标题进入编辑后，每输入一个字符都会重新全选输入框，连续输入只剩下最后
   一个字符。现在只在进入编辑时全选一次，并新增测试锁定。
+- 修复：从画布点「思维导图」返回导图库会抛
+  `sidebarRight: no session surface is mounted`——选中 main 面板后会话侧栏被卸载，
+  `sidebarRight.openTab` 此时没有可写的会话。现在先 `selectPanel(null)` 回到会话，
+  下一帧再打开导图库标签（带有限次重试）。
+- 修复：在画布改了导图标题后返回导图库，卡片仍显示旧标题（侧栏标签保持挂载，
+  列表没有重新请求）。画布保存成功后广播一次变更，挂载中的导图库重新读取列表；
+  标签页重新可见时也会刷新。
 - 新增 `library.subtitle`、`library.clearSearch`、`library.empty.archived*`、
-  `import.name`、`canvas.source.none` 等中英文案。
+  `import.name`、`canvas.source.none`、`canvas.untitledMap` 等中英文案；
+  新建空白图的默认标题由「新节点」改为「未命名导图」。
 - `docs/preview*.svg` 换成新界面的明色实际渲染图，插件详情页的预览不再展示旧版布局。
 
 ## 0.1.6

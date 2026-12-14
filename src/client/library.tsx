@@ -24,8 +24,9 @@ import type { MindMapSummary } from '../types.js'
 import { LIMITS } from '../types.js'
 import type { ClientApi } from './api.js'
 import { MindMapApiError } from './api.js'
-import type { ClientLocaleLike, UseSidebarRightTabInfo } from './contracts.js'
+import type { ClientLocaleLike, SidebarRightTabInfo, UseSidebarRightTabInfo } from './contracts.js'
 import { format, type Translate } from './text.js'
+import { onMapsChanged } from './events.js'
 import {
   CheckGlyph,
   CloseGlyph,
@@ -83,6 +84,12 @@ export function LibraryPanel(props: LibraryProps): JSX.Element {
   const [busy, setBusy] = useState(false)
   const [menuFor, setMenuFor] = useState<{ id: string; x: number; y: number } | null>(null)
   const alive = useRef(true)
+  // The tab body stays mounted while the canvas owns the main panel. Reading
+  // the framework's tab info lets the list refresh when it becomes visible
+  // again — otherwise a title edited on the canvas would stay stale here.
+  const tabInfo: SidebarRightTabInfo | undefined = props.useTabInfo()
+  const tabVisible = tabInfo?.tab.visible ?? true
+  const wasVisible = useRef(tabVisible)
 
   useEffect(() => {
     alive.current = true
@@ -109,6 +116,12 @@ export function LibraryPanel(props: LibraryProps): JSX.Element {
   }, [api, workspaceId])
 
   useEffect(() => { void refresh() }, [refresh])
+  useEffect(() => onMapsChanged(() => { void refresh() }), [refresh])
+  useEffect(() => {
+    const was = wasVisible.current
+    wasVisible.current = tabVisible
+    if (tabVisible && !was) void refresh()
+  }, [refresh, tabVisible])
 
   const maps = load.status === 'ready' ? load.maps : []
   const hasMaps = maps.length > 0
@@ -140,7 +153,7 @@ export function LibraryPanel(props: LibraryProps): JSX.Element {
     if (workspaceId === undefined || busy) return
     setBusy(true)
     try {
-      const map = await api.create(workspaceId, t('canvas.emptyNode'))
+      const map = await api.create(workspaceId, t('canvas.untitledMap'))
       await refresh()
       open(map.id)
     } catch (error) {
@@ -356,7 +369,7 @@ export function LibraryPanel(props: LibraryProps): JSX.Element {
                     >
                       <span className="mm-card__glyph" aria-hidden="true"><MapGlyph size={16} /></span>
                       <span className="mm-card__body">
-                        <span className="mm-card__name">{map.title === '' ? t('canvas.emptyNode') : map.title}</span>
+                        <span className="mm-card__name">{map.title === '' ? t('canvas.untitledMap') : map.title}</span>
                         <span className="mm-card__meta">
                           {format(t('library.nodes'), { count: map.nodeCount })}
                           {' · '}

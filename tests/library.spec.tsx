@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/react'
+import { act, render, screen, waitFor, fireEvent, cleanup } from '@testing-library/react'
 import { afterEach } from 'vitest'
 import { LibraryPanel } from '../src/client/library.js'
 import type { ClientApi } from '../src/client/api.js'
@@ -32,6 +32,20 @@ const locale = {
   // Widened to the service's own signature: the panels accept any translate
   // function, and a narrowed stub would not typecheck against that.
   bind: () => (key: string, params?: Record<string, string | number>) => t(key as keyof typeof zh, params),
+}
+
+/** Live tab info the framework would hand the body. */
+const tabInfo = {
+  sidebar: { expanded: true, fullscreen: false },
+  panel: { id: 'p1', isFloating: false },
+  tab: {
+    id: 't1',
+    kind: 'mind-map',
+    visible: true,
+    signal: new AbortController().signal,
+    navigation: { address: '', params: null, revision: 0 },
+    actions: { close: () => {} },
+  },
 }
 
 /** One summary row. */
@@ -75,7 +89,7 @@ function libraryProps(api: ClientApi, workspaceId: string | null = 'ws-a') {
     locale,
     t,
     context: { workspaceId: workspaceId ?? undefined, sessionId: 's-1' },
-    useTabInfo: (() => { throw new Error('not used in this test') }) as never,
+    useTabInfo: (() => tabInfo) as never,
     selectPanel: vi.fn(),
   }
 }
@@ -115,6 +129,38 @@ describe('the library panel', () => {
     expect(await screen.findByText('没有名称匹配的导图。')).toBeTruthy()
     fireEvent.click(screen.getByText('清除搜索'))
     expect(await screen.findByText('产品发布计划')).toBeTruthy()
+  })
+
+  it('re-reads the list when the tab becomes visible again', async () => {
+    // The body stays mounted while the canvas owns the main panel. A title
+    // edited there must show up when the user comes back to the library.
+    const api = apiWith([summary()])
+    const props = libraryProps(api)
+    const view = (visible: boolean) => (
+      <LibraryPanel
+        {...props}
+        useTabInfo={(() => ({ ...tabInfo, tab: { ...tabInfo.tab, visible } })) as never}
+      />
+    )
+    const { rerender } = render(view(true))
+    await screen.findByText('产品发布计划')
+    const calls = (api.list as unknown as ReturnType<typeof vi.fn>).mock.calls.length
+    rerender(view(false))
+    rerender(view(true))
+    await waitFor(() => {
+      expect((api.list as unknown as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(calls)
+    })
+  })
+
+  it('re-reads the list when the editor announces a save', async () => {
+    let maps: MindMapSummary[] = [summary()]
+    const api = apiWith(maps)
+    api.list = vi.fn(async () => ({ maps }))
+    render(<LibraryPanel {...libraryProps(api)} />)
+    await screen.findByText('产品发布计划')
+    maps = [summary({ title: '改名后的导图' })]
+    act(() => { window.dispatchEvent(new Event('mind-map:maps-changed')) })
+    expect(await screen.findByText('改名后的导图')).toBeTruthy()
   })
 
   it('reports a load failure with a retry', async () => {

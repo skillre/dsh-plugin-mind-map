@@ -639,7 +639,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
         <input
           className="mm-canvas__title"
           value={state?.title ?? ''}
-          placeholder={t('canvas.rootPlaceholder')}
+          placeholder={t('canvas.untitledMap')}
           aria-label={t('library.title')}
           onChange={(event) => editor.setTitle(event.target.value)}
           maxLength={LIMITS.mapTitle}
@@ -1145,7 +1145,11 @@ function pathLabel(state: MapState | null, id: string, t: Translate): string {
   if (state === null) return ''
   const path = pathTo(state.nodes, id).slice(0, -1)
   if (path.length === 0) return t('canvas.rootPlaceholder')
-  return path.map((node) => (node.title === '' ? t('canvas.emptyNode') : node.title)).join(' › ')
+  return path
+    .map((node) => node.title === ''
+      ? (node.parentId === null ? t('canvas.rootPlaceholder') : t('canvas.emptyNode'))
+      : node.title)
+    .join(' › ')
 }
 
 /** The detail drawer: note editing and source navigation. */

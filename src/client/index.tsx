@@ -83,6 +83,29 @@ export function apply(ctx: ClientContext): void {
   const lifetime = new AbortController()
   const t = ctx.locale.bind(NAMESPACE) as Translate
   const api: ClientApi = createApi(ctx.connection, lifetime.signal)
+  /**
+   * Return to the conversation and make sure the mind-map tab is showing.
+   *
+   * A selected main panel unmounts the Session surface, and
+   * `sidebarRight.openTab` refuses writes while no Session surface is mounted
+   * (`sidebarRight: no session surface is mounted`). The back path therefore
+   * clears the main panel first, then opens the tab on a later frame once the
+   * conversation — and the right sidebar with it — is mounted again. The retry
+   * is bounded; if the session is gone there is nothing to reopen.
+   */
+  const openLibraryTab = (): void => {
+    ctx.layout.selectPanel(null)
+    let attempts = 0
+    const open = (): void => {
+      attempts += 1
+      try {
+        ctx.sidebarRight.openTab(TAB_KIND, { revealIfOpened: true })
+      } catch {
+        if (attempts < 30) window.requestAnimationFrame(open)
+      }
+    }
+    window.requestAnimationFrame(open)
+  }
 
   ctx.effect(() => {
     const disposeDictionary = registerDictionaries(ctx)
@@ -198,7 +221,7 @@ export function apply(ctx: ClientContext): void {
               t={t}
               locale={ctx.locale}
               selectPanel={(panelId) => { ctx.layout.selectPanel(panelId) }}
-              openLibrary={() => { ctx.sidebarRight.openTab(TAB_KIND, { revealIfOpened: true }) }}
+              openLibrary={openLibraryTab}
             />
           ),
         ),
