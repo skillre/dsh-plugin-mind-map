@@ -8,7 +8,7 @@
   "author": "skillre",
   "engines": {
     "node": "^22.19.0 || >=24.0.0",
-    "dsh": ">=0.2.2-rc.5 <0.3.0"
+    "dsh": ">=0.2.2-rc.5 <0.4.0"
   },
   "packageManager": "npm@11.21.2",
   "main": "lib/index.js",

@@ -48,6 +48,12 @@ interface Captured {
   readonly component: (props: Record<string, unknown>) => unknown
 }
 
+/** One call the bundle made through the Connection RPC face. */
+interface CapturedCall {
+  readonly channel: string
+  readonly endpoint: string
+}
+
 /**
  * Load the built bundle exactly as `window.__ModuleLoader__` would.
  *
@@ -78,8 +84,9 @@ function loadBundle(): { apply: (ctx: unknown) => void, inject: readonly string[
  *
  * @returns the registrations the bundle made.
  */
-function registrations(): Captured[] {
+function registrations(): { captured: Captured[]; calls: CapturedCall[] } {
   const captured: Captured[] = []
+  const calls: CapturedCall[] = []
   const dictionary: Record<string, string> = {}
   const module = loadBundle()
   module.apply({
@@ -100,7 +107,12 @@ function registrations(): Captured[] {
       subscribe: () => () => {},
     },
     connection: {
-      rpc: { call: async () => ({ ok: true, value: { workspaceId: 'ws-a', maps: [] } }) },
+      rpc: {
+        call: async (channel: string, endpoint: string) => {
+          calls.push({ channel, endpoint })
+          return { ok: true, value: { workspaceId: 'ws-a', maps: [] } }
+        },
+      },
     },
     layout: { selectPanel: () => {}, beginNavigation: () => new AbortController().signal },
     sidebarRightTabs: { register: () => () => {} },
@@ -110,7 +122,7 @@ function registrations(): Captured[] {
       return typeof dispose === 'function' ? dispose : () => {}
     },
   })
-  return captured
+  return { captured, calls }
 }
 
 /** The standard props the framework shares with a session-scoped body. */
@@ -139,7 +151,7 @@ describe('the shipped bundle', () => {
   })
 
   it('registers the three seats the plugin contributes to', () => {
-    const captured = registrations()
+    const { captured } = registrations()
     expect(captured.map((entry) => entry.slot)).toEqual(
       expect.arrayContaining(['sidebar.right.pane.tab', 'main', 'conversation.chat.assistant-actions']),
     )
@@ -150,7 +162,7 @@ describe('the shipped bundle', () => {
     // component the way React does. In 0.1.0-0.1.3 this threw
     // `ReferenceError: React is not defined` before any DOM existed, and the
     // slot error boundary turned that into an empty div.
-    const captured = registrations()
+    const { captured, calls } = registrations()
     const body = captured.find((entry) => entry.slot === 'sidebar.right.pane.tab')
     if (body === undefined) throw new Error('no tab body registration')
     const inject = body.options.inject as (sessionId: string) => Record<string, unknown>
@@ -163,5 +175,11 @@ describe('the shipped bundle', () => {
     // `waitFor` also settles the panel's list fetch, so the assertion runs after
     // the load effect rather than inside its act() warning.
     await waitFor(() => { expect(screen.getByText('思维导图')).toBeTruthy() })
+    await waitFor(() => { expect(calls.length).toBeGreaterThan(0) })
+    // The first fetch is the library load. Connection's caller accepts only an
+    // absolute channel key; `api` (without the slash) throws before any HTTP
+    // request, which is the 导图库加载失败 the shipped panel showed.
+    expect(calls.every((call) => call.channel === '/api')).toBe(true)
+    expect(calls.every((call) => call.endpoint === 'mind-map')).toBe(true)
   })
 })

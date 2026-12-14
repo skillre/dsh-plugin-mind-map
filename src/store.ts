@@ -23,6 +23,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import { join } from 'node:path'
 import {
   LIMITS,
+  newNodeId,
   validateTree,
   type MindMap,
   type MindMapSummary,
@@ -243,6 +244,17 @@ export class MindMapStore {
     if (existing.length >= this.maxMaps) {
       throw new StoreError('too-large', `the map store already holds ${String(this.maxMaps)} maps`)
     }
+    // "New map" sends no nodes: the canvas opens a blank document and the user
+    // names the root themselves. A stored map still has to be a tree decode()
+    // accepts — that reader rejects a file with no root, so a written empty
+    // node list would make the brand-new map vanish from the library (and make
+    // its own load say "no such map"). Seed the single root node instead.
+    const seed: readonly MindNode[] = nodes === undefined || nodes.length === 0 ? [blankRoot()] : nodes
+    const problem = validateTree(seed)
+    if (problem !== null) throw new StoreError('invalid-tree', problem)
+    if (seed.length > LIMITS.nodes) {
+      throw new StoreError('too-large', `a map holds at most ${String(LIMITS.nodes)} nodes`)
+    }
     const now = new Date().toISOString()
     const id = globalThis.crypto.randomUUID()
     const stored: StoredMap = {
@@ -250,7 +262,7 @@ export class MindMapStore {
       id,
       workspaceId,
       title: clampTitle(title, LIMITS.mapTitle),
-      nodes: nodes ?? [],
+      nodes: seed.map(normaliseNode),
       createdAt: now,
       updatedAt: now,
       archived: false,
@@ -353,6 +365,19 @@ export class MindMapStore {
     } catch (error) {
       throw new StoreError('storage', `cannot write the map: ${errorText(error)}`)
     }
+  }
+}
+
+/** The one empty root a blank map starts with; the canvas shows it as 中心主题. */
+function blankRoot(): MindNode {
+  return {
+    id: newNodeId(),
+    title: '',
+    note: '',
+    parentId: null,
+    order: 0,
+    collapsed: false,
+    source: null,
   }
 }
 

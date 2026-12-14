@@ -98,6 +98,43 @@ describe('the mind-map route', () => {
     expect(saved.result.value.map.nodes.length).toBe(3)
   })
 
+  it('gives a map created without nodes a real root, so it lists and loads', async () => {
+    // The library's "new map" button calls create with no nodes. Writing an
+    // empty node list used to produce a file decode() rejects: the new map did
+    // not appear in the list and opening it answered "no such map".
+    const response = await call({ action: 'create', workspaceId: 'ws-a', title: 'Blank' })
+    expect(response.result.ok).toBe(true)
+    if (!response.result.ok) return
+    const map = response.result.value.map
+    expect(map.nodes).toHaveLength(1)
+    expect(map.nodes[0]).toMatchObject({ title: '', parentId: null, order: 0, collapsed: false, source: null })
+    expect(typeof map.nodes[0].id).toBe('string')
+    expect(map.nodes[0].id).not.toBe('')
+
+    const listed = await call({ action: 'list', workspaceId: 'ws-a' })
+    expect(listed.result.ok).toBe(true)
+    if (!listed.result.ok) return
+    const summary = listed.result.value.maps.find((entry: { id: string }) => entry.id === map.id)
+    expect(summary).toMatchObject({ id: map.id, title: 'Blank', nodeCount: 1 })
+
+    const loaded = await call({ action: 'load', workspaceId: 'ws-a', id: map.id })
+    expect(loaded.result.ok).toBe(true)
+    if (!loaded.result.ok) return
+    expect(loaded.result.value.map.nodes).toEqual(map.nodes)
+  })
+
+  it('refuses an invalid tree at create time', async () => {
+    const response = await call({
+      action: 'create',
+      workspaceId: 'ws-a',
+      title: 'x',
+      nodes: [NODES[0], { ...NODES[1], parentId: null }],
+    })
+    expect(response.result.ok).toBe(false)
+    if (response.result.ok) return
+    expect(response.result.error.code).toBe('mind-map/invalid-tree')
+  })
+
   it('refuses a tree whose parent is missing', async () => {
     const id = await create()
     const response = await call({

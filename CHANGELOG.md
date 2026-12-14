@@ -2,6 +2,22 @@
 
 版本变更记录。每个版本对应一个 `vX.Y.Z` tag，见 [Releases](https://github.com/skillre/dsh-plugin-mind-map/releases)。
 
+## 0.1.6
+
+- 修复：界面能显示后，导图库仍报
+  `connection: invalid RPC target "api/mind-map"`，「转为导图」也同样失败。
+  `@deepseek-ai/dsh-client-connection` 的 `rpc.call` 第一个参数是**绝对**逻辑通道
+  （如 `/api`），会按 `/^\/[A-Za-z0-9._~-]+$/` 校验；客户端此前传的是 `'api'`，
+  在发出任何 HTTP 请求之前就抛错。现改为 `'/api'`，与 Host 注册的
+  `POST /api/mind-map` 对应。
+- 修复：「新建导图」写下的空白导图没有任何节点，而读取端只接受有且只有一个根的树，
+  于是新导图立刻从列表里消失、再打开显示「不存在」。Host 的 `create` 现在为空节点
+  列表补一个根节点（空标题，画布显示为「中心主题」），并像 `save` 一样校验传入的树。
+- 新增 `tests/api.spec.ts`，并在 `tests/bundle.spec.tsx` 里用真实产物断言
+  `rpc.call` 收到的是 `/api` + `mind-map`；把通道改回 `'api'` 时两者都失败。
+- `engines.dsh` 放宽到 `>=0.2.2-rc.5 <0.4.0`：已在运行的 DSH 0.3.0-rc.2 上实测
+  通过侧栏读取、建图、保存、重开与删除。
+
 ## 0.1.4
 
 - 修复：右侧栏打开后仍是空白（0.1.3 的判断是错的，此处更正）。

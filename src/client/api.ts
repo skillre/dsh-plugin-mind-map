@@ -16,6 +16,17 @@ import {
   type WorkspaceResult,
 } from '../types.js'
 
+/**
+ * Connection's logical RPC channel for exact Fetch routes.
+ *
+ * The channel is an ABSOLUTE route key: `@deepseek-ai/dsh-client-connection`
+ * validates it against `/^\/[A-Za-z0-9._~-]+$/` before posting and throws
+ * `connection: invalid RPC target "api/mind-map"` for a bare `api`. The Host
+ * registers the same channel as `/api` (`EXECUTE_PATH` is `/api/<ENDPOINT>`),
+ * so the leading slash is part of the contract, not cosmetic.
+ */
+const RPC_CHANNEL = '/api'
+
 /** A failure the UI can show; `code` is the Host's stable code without its prefix. */
 export class MindMapApiError extends Error {
   constructor(
@@ -62,7 +73,7 @@ function bareCode(code: string): string {
  */
 export function createApi(connection: ClientConnectionLike, signal: AbortSignal): ClientApi {
   async function call<T>(request: MindMapRequest): Promise<T> {
-    const result = await connection.rpc.call<T>('api', ENDPOINT, request, signal)
+    const result = await connection.rpc.call<T>(RPC_CHANNEL, ENDPOINT, request, signal)
     if (!result.ok) throw new MindMapApiError(bareCode(result.error.code), result.error.message)
     return result.value
   }
