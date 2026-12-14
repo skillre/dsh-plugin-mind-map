@@ -8,6 +8,10 @@ release-artifact/
 *.tgz
 .pnpm-store/
 .npm/
+# A local npm userconfig used to keep a publish credential out of ~/.npmrc.
+# It holds an _authToken; committing it would leak the account.
+.npmrc-local
+.npmrc-*
 .fleet/
 .env
 .env.*
