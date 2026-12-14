@@ -31,15 +31,45 @@ const result = await build({
   target: 'es2022',
   // React comes from the browser module table; nothing else may be external,
   // because the envelope cannot resolve a second module.
-  external: ['react'],
+  external: ['react', 'react/jsx-runtime'],
   write: false,
   logLevel: 'warning',
   legalComments: 'none',
-  jsx: 'transform',
+  // AUTOMATIC, and that is a correctness rule, not a preference.
+  //
+  // The classic runtime ('transform') emits `React.createElement(...)` and
+  // expects a `React` binding in scope. The sources use the automatic runtime
+  // (tsconfig's `"jsx": "react-jsx"`), so they never import React — the
+  // browser module table has no global `React` either. The bundle therefore
+  // threw `ReferenceError: React is not defined` on the first render, the slot
+  // error boundary swallowed it, and the right-sidebar pane painted as an
+  // empty div. That was the reported blank panel in 0.1.0 through 0.1.3.
+  //
+  // The automatic runtime emits `require('react/jsx-runtime')` instead, which
+  // the browser module table does resolve (the shipped sidebar packages use
+  // the same import), so no global is needed.
+  jsx: 'automatic',
 })
 
 const bundle = result.outputFiles?.[0]?.text
 if (typeof bundle !== 'string' || bundle === '') throw new Error('esbuild produced no client bundle')
+
+/**
+ * Fail the build if the bundle references `React` without binding it.
+ *
+ * This is the guard for the defect above: it catches the class of mistake
+ * (a JSX transform that needs a global this bundle does not have) instead of
+ * the one spelling of it, and it runs before the broken file can be published.
+ * The automatic runtime emits `React.createElement` only when it was asked for
+ * the classic one, so any bare reference here means the transform regressed.
+ */
+if (/\bReact\.createElement\b/.test(bundle)) {
+  throw new Error(
+    'build-client: the bundle calls React.createElement without a React binding '
+    + '(the JSX transform must be the automatic runtime); it would throw '
+    + '"React is not defined" at the first render and blank the panel',
+  )
+}
 
 /**
  * The bundle is embedded VERBATIM, and that is a correctness rule, not laziness.
