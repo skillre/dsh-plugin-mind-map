@@ -2,7 +2,7 @@
 
 版本变更记录。每个版本对应一个 `vX.Y.Z` tag，见 [Releases](https://github.com/skillre/dsh-plugin-mind-map/releases)。
 
-## Unreleased
+## 0.1.9
 
 - 修复：鼠标双击节点仍无法进入标题编辑。根因是节点按下时把 pointer capture 设在了
   viewport 上，浏览器随即将 `pointerup` / `click` / `dblclick` 的目标重定向到共同
