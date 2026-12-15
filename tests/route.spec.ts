@@ -28,6 +28,7 @@ const NODES = [
 
 describe('the mind-map route', () => {
   let root = ''
+  let store: MindMapStore
   let route: ReturnType<typeof createExecuteRoute>
   let sequence = 0
 
@@ -51,7 +52,7 @@ describe('the mind-map route', () => {
 
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), 'mm-route-'))
-    const store = new MindMapStore({ root, maxMaps: 10 })
+    store = new MindMapStore({ root, maxMaps: 10 })
     await store.open()
     route = createExecuteRoute(
       async () => store,
@@ -217,5 +218,26 @@ describe('the mind-map route', () => {
   it('refuses a workspace id that would escape the store directory', async () => {
     const response = await call({ action: 'load', workspaceId: '../../etc', id: 'passwd' })
     expect(response.result.ok).toBe(false)
+  })
+
+  it('returns the reply text together with the session-title snapshot', async () => {
+    const original = route
+    route = createExecuteRoute(
+      async () => store,
+      async () => null,
+      async () => ({ markdown: '## 结论\n- 条目', title: '会话标题', seq: 7, cwd: null }),
+    )
+    try {
+      const response = await call({ action: 'reply', sessionId: 's1', messageId: 'm1' })
+      expect(response.result.ok).toBe(true)
+      if (!response.result.ok) return
+      expect(response.result.value).toMatchObject({
+        markdown: '## 结论\n- 条目',
+        title: '会话标题',
+        seq: 7,
+      })
+    } finally {
+      route = original
+    }
   })
 })

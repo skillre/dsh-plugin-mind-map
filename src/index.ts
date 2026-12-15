@@ -54,6 +54,18 @@ interface WorkspaceRegistryFacility {
 }
 
 /**
+ * The session-query face used to read the session title for a reply import.
+ *
+ * Read optionally: the title is a snapshot, not a requirement for importing.
+ */
+interface SessionQueryFacility {
+  readTitle(
+    sessionId: string,
+    signal?: AbortSignal,
+  ): Promise<{ readonly title: string } | undefined>
+}
+
+/**
  * Mount the Host half.
  *
  * @param ctx - the plugin's Cordis context.
@@ -110,9 +122,19 @@ export function apply(ctx: Context, rawConfig: Partial<MindMapConfig> = {}): voi
     if (sessions === undefined || persistence === undefined) return null
     try {
       const reply = await readStoredReply(sessions, persistence, sessionId, messageId, signal)
-      return reply === undefined
-        ? null
-        : { markdown: reply.markdown, seq: reply.seq, cwd: reply.cwd ?? null }
+      if (reply === undefined) return null
+      let title: string | null = null
+      const sessionQuery = service<SessionQueryFacility>(ctx, 'sessionQuery')
+      if (sessionQuery !== undefined) {
+        try {
+          title = (await sessionQuery.readTitle(sessionId, signal))?.title ?? null
+        } catch {
+          // A missing title must not block the reply import; the Client falls
+          // back to a neutral root title when this snapshot is unavailable.
+          title = null
+        }
+      }
+      return { markdown: reply.markdown, title, seq: reply.seq, cwd: reply.cwd ?? null }
     } catch {
       return null
     }

@@ -64,7 +64,7 @@ function makeApi(overrides: Partial<ClientApi> = {}): ClientApi {
     rename: vi.fn(async (workspaceId: string, id: string, title: string) => ({ ...payload(id, title), workspaceId })),
     archive: vi.fn(async (workspaceId: string, id: string, _archived: boolean) => ({ ...payload(id, id), workspaceId })),
     remove: vi.fn(async (_workspaceId: string, id: string) => ({ removed: id })),
-    reply: vi.fn(async () => ({ markdown: '', seq: null, cwd: null })),
+    reply: vi.fn(async () => ({ markdown: '', title: null, seq: null, cwd: null })),
     ...overrides,
   }
 }

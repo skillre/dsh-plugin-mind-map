@@ -43,7 +43,13 @@ export function ReplyAction(props: ReplyActionProps): JSX.Element {
   const [pending, setPending] = useState<
     | { readonly kind: 'idle' }
     | { readonly kind: 'loading' }
-    | { readonly kind: 'ready'; readonly text: string; readonly seq: number | null; readonly workspaceId: string | null }
+    | {
+      readonly kind: 'ready'
+      readonly text: string
+      readonly title: string | null
+      readonly seq: number | null
+      readonly workspaceId: string | null
+    }
     | { readonly kind: 'empty' }
     | { readonly kind: 'failed'; readonly message: string }
   >({ kind: 'idle' })
@@ -60,6 +66,7 @@ export function ReplyAction(props: ReplyActionProps): JSX.Element {
       setPending({
         kind: 'ready',
         text: reply.markdown,
+        title: reply.title,
         seq: reply.seq,
         workspaceId: props.workspaceId ?? null,
       })
@@ -96,6 +103,7 @@ export function ReplyAction(props: ReplyActionProps): JSX.Element {
           workspaceId={pending.workspaceId ?? undefined}
           onClose={() => setPending({ kind: 'idle' })}
           initialText={pending.text}
+          rootTitle={pending.title?.trim() || t('import.untitledSession')}
           heading={t('import.replyTitle')}
           source={{ sessionId: props.sessionId, messageId: props.messageId, seq: pending.seq }}
           onCreated={(id) => {

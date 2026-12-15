@@ -72,7 +72,7 @@ function apiWith(maps: readonly MindMapSummary[]): ClientApi {
     rename: vi.fn(async () => ({ id: 'map-1', workspaceId: 'ws-a', title: 'x', nodes: [], createdAt: '', updatedAt: '', archived: false } as MindMap)),
     archive: vi.fn(async () => ({ id: 'map-1', workspaceId: 'ws-a', title: 'x', nodes: [], createdAt: '', updatedAt: '', archived: true } as MindMap)),
     remove: vi.fn(async () => ({ removed: 'map-1' })),
-    reply: vi.fn(async () => ({ markdown: '', seq: null, cwd: null })),
+    reply: vi.fn(async () => ({ markdown: '', title: null, seq: null, cwd: null })),
   }
 }
 

@@ -94,6 +94,17 @@ export type OutlineParse =
   | { readonly ok: true; readonly root: OutlineEntry; readonly nodeCount: number }
   | { readonly ok: false; readonly reason: 'empty' | 'prose' | 'too-large'; readonly message: string }
 
+/** Options that choose the root and labels of a parsed outline. */
+export interface OutlineParseOptions {
+  /**
+   * Root title supplied by the caller, e.g. the session title for a reply.
+   * When omitted, the first top-level entry becomes the root (paste flow).
+   */
+  readonly rootTitle?: string
+  /** Label for synthetic children that carry note text beyond the note limit. */
+  readonly overflowTitle?: string
+}
+
 /** Hard limits, enforced on the Host and mirrored by the Client's affordances. */
 export const LIMITS = Object.freeze({
   /** Maximum characters in one node title. */
@@ -160,6 +171,8 @@ export interface MutationResult {
 export interface ReplyResult {
   /** The reply's text blocks joined in order. */
   readonly markdown: string
+  /** Snapshot of the session title at import time, when the session has one. */
+  readonly title: string | null
   /** Session sequence of the reply, so an imported node can point back at it. */
   readonly seq: number | null
   /** The session's directory, so the client can resolve its workspace. */

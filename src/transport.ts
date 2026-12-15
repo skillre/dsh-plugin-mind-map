@@ -151,7 +151,7 @@ async function dispatch(
     case 'reply': {
       const reply = await readReply(request.sessionId, request.messageId, signal)
       if (reply === null) throw new StoreError('not-found', 'the session holds no such reply')
-      return { markdown: reply.markdown, seq: reply.seq, cwd: reply.cwd }
+      return { markdown: reply.markdown, title: reply.title, seq: reply.seq, cwd: reply.cwd }
     }
   }
 }
@@ -166,7 +166,12 @@ export type ReplyReader = (
   sessionId: string,
   messageId: string,
   signal: AbortSignal,
-) => Promise<{ readonly markdown: string; readonly seq: number; readonly cwd: string | null } | null>
+) => Promise<{
+  readonly markdown: string
+  readonly title: string | null
+  readonly seq: number
+  readonly cwd: string | null
+} | null>
 
 /**
  * Resolve a session directory to its workspace id.

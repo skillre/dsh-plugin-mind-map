@@ -75,7 +75,7 @@ function stubApi(): ClientApi {
     rename: vi.fn(async () => empty),
     archive: vi.fn(async () => empty),
     remove: vi.fn(async () => ({ removed: 'map-1' })),
-    reply: vi.fn(async () => ({ markdown: '', seq: null, cwd: null })),
+    reply: vi.fn(async () => ({ markdown: '', title: null, seq: null, cwd: null })),
   }
 }
 

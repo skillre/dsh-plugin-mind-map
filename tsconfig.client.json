@@ -24,6 +24,7 @@
     "tests/bundle.spec.tsx",
     "tests/canvas.spec.tsx",
     "tests/editor.spec.tsx",
+    "tests/import-dialog.spec.tsx",
     "tests/library.spec.tsx",
     "tests/registration.spec.tsx"
   ],

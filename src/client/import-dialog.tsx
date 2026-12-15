@@ -7,7 +7,7 @@
  */
 
 import { useMemo, useState } from 'react'
-import { LIMITS, type OutlineEntry } from '../types.js'
+import { LIMITS, type OutlineEntry, type OutlineParseOptions } from '../types.js'
 import { parseOutline } from '../outline.js'
 import { nodesFromOutline } from './tree.js'
 import type { ClientApi } from './api.js'
@@ -32,6 +32,11 @@ export interface ImportDialogProps {
   readonly source?: { readonly sessionId: string; readonly messageId: string; readonly seq: number | null }
   /** Heading shown instead of the paste title, for the reply flow. */
   readonly heading?: string
+  /**
+   * Root title supplied by the reply flow (the session-title snapshot). When
+   * omitted, the pasted outline's first top-level entry becomes the root.
+   */
+  readonly rootTitle?: string
 }
 
 /** Draw one outline level, indented. */
@@ -66,7 +71,17 @@ export function ImportDialog(props: ImportDialogProps): JSX.Element {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
 
-  const parsed = useMemo(() => (text.trim() === '' ? null : parseOutline(text)), [text])
+  const parsed = useMemo(() => {
+    if (text.trim() === '') return null
+    const options: {
+      rootTitle?: string
+      overflowTitle?: string
+    } = { overflowTitle: t('import.overflow') }
+    if (props.rootTitle !== undefined && props.rootTitle.trim() !== '') {
+      options.rootTitle = props.rootTitle.trim()
+    }
+    return parseOutline(text, options satisfies OutlineParseOptions)
+  }, [props.rootTitle, t, text])
 
   /** Create the map from the parsed outline. */
   const confirm = async (): Promise<void> => {
@@ -78,7 +93,7 @@ export function ImportDialog(props: ImportDialogProps): JSX.Element {
       const withSource = props.source === undefined
         ? nodes
         : nodes.map((node) => ({ ...node, source: props.source ?? null }))
-      const mapTitle = title.trim() === '' ? parsed.root.title : title.trim()
+      const mapTitle = title.trim() === '' ? parsed.root.title.slice(0, LIMITS.mapTitle) : title.trim()
       const map = await props.api.create(props.workspaceId, mapTitle, withSource)
       props.onCreated(map.id)
     } catch (error) {

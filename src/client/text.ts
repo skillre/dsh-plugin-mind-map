@@ -104,6 +104,8 @@ export const zh = {
   'import.fromReply': '转为导图',
   'import.replyTitle': '从回复导入',
   'import.replyEmpty': '这条回复没有可导入的文字。',
+  'import.untitledSession': '未命名对话',
+  'import.overflow': '补充内容',
 
   'error.generic': '操作失败：{message}',
   'error.tooLarge': '内容太大，超出了限制。',
@@ -208,6 +210,8 @@ export const en: Record<keyof typeof zh, string> = {
   'import.fromReply': 'Turn into a map',
   'import.replyTitle': 'Import from a reply',
   'import.replyEmpty': 'That reply has no text to import.',
+  'import.untitledSession': 'Untitled conversation',
+  'import.overflow': 'Additional content',
 
   'error.generic': 'That failed: {message}',
   'error.tooLarge': 'That content is larger than the limit.',
