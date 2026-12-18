@@ -75,4 +75,23 @@ describe('the stylesheet', () => {
     expect(STYLES).toContain('.mm-node-popover {')
     expect(STYLES).toContain('.mm-node__noteMark')
   })
+
+  it('keeps resize hit zones invisible while preserving edge and corner drag cursors', () => {
+    const handle = declarations('.mm-node__resize {')
+    expect(handle).toContain('background: transparent')
+    expect(handle).toContain('outline: 0')
+    expect(handle).not.toMatch(/(?:--mm-focus|box-shadow|border-radius|opacity)\s*:/)
+
+    const edge = declarations('.mm-node__resize--x {')
+    expect(edge).toContain('cursor: col-resize')
+    expect(edge).toContain('top: 0')
+    expect(edge).toContain('bottom: 0')
+    expect(edge).toContain('width: 10px')
+
+    const corner = declarations('.mm-node__resize--both {')
+    expect(corner).toContain('cursor: nwse-resize')
+    expect(corner).toContain('width: 16px')
+    expect(corner).toContain('height: 16px')
+    expect(STYLES).not.toContain('.mm-node__resize:focus-visible')
+  })
 })

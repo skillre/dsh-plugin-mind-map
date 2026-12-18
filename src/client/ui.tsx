@@ -43,6 +43,43 @@ export function PlusGlyph({ size = 16 }: GlyphProps): JSX.Element {
   )
 }
 
+/** Add a child: a node branching down to a new child. */
+export function AddChildGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="1.8" y="2.3" width="6" height="4.1" rx="1.1" stroke="currentColor" strokeWidth="1.25" />
+      <path
+        d="M4.8 6.4v3.1c0 .9.7 1.6 1.6 1.6h1.4"
+        stroke="currentColor"
+        strokeWidth="1.25"
+        strokeLinecap="round"
+      />
+      <path
+        d="M11.5 8.7v5.2M8.9 11.3h5.2"
+        stroke="currentColor"
+        strokeWidth="1.45"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
+/** Add a sibling: an existing pair of equal-level rows with a new add mark. */
+export function AddSiblingGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="1.8" y="2.8" width="5.7" height="3.3" rx="1.1" stroke="currentColor" strokeWidth="1.25" />
+      <rect x="1.8" y="9.9" width="5.7" height="3.3" rx="1.1" stroke="currentColor" strokeWidth="1.25" />
+      <path
+        d="M11.8 5.7v5.2M9.2 8.3h5.2"
+        stroke="currentColor"
+        strokeWidth="1.45"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
 /** A left chevron, used for "back". */
 export function BackGlyph({ size = 16 }: GlyphProps): JSX.Element {
   return (

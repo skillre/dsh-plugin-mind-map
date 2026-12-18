@@ -913,28 +913,25 @@ export const STYLES = `
   z-index: 2;
   padding: 0;
   border: 0;
-  background: var(--mm-focus);
-  box-shadow: 0 0 0 2px var(--dsw-alias-bg-layer-1);
-  opacity: 0.95;
+  appearance: none;
+  background: transparent;
+  outline: 0;
+  touch-action: none;
 }
 .mm-node__resize--x {
-  top: 50%;
-  right: -5px;
+  top: 0;
+  right: -4px;
+  bottom: 0;
   width: 10px;
-  height: 24px;
-  border-radius: 999px;
-  transform: translateY(-50%);
   cursor: col-resize;
 }
 .mm-node__resize--both {
-  right: -5px;
-  bottom: -5px;
-  width: 14px;
-  height: 14px;
-  border-radius: 4px;
+  right: -4px;
+  bottom: -4px;
+  width: 16px;
+  height: 16px;
   cursor: nwse-resize;
 }
-.mm-node__resize:focus-visible { outline: 2px solid var(--mm-focus); outline-offset: 2px; }
 .mm-drop-line {
   position: absolute;
   height: 3px;

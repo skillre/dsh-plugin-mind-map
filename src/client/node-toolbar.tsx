@@ -1,5 +1,5 @@
 /**
- * The contextual editing toolbar shown above the selected node.
+ * The contextual editing toolbar shown above a node while its title is edited.
  *
  * It renders in screen coordinates (not inside the scaled world), so it stays
  * readable at every zoom. Popovers use fixed positioning and stop pointer
@@ -11,6 +11,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MindNode, NodeAlign, NodeFillColor, NodeFontSize, NodeTextColor } from '../types.js'
 import type { Translate } from './text.js'
 import {
+  AddChildGlyph,
+  AddSiblingGlyph,
   AlignGlyph,
   BoldGlyph,
   ClearFormatGlyph,
@@ -21,7 +23,6 @@ import {
   MoreGlyph,
   PanelGlyph,
   PencilGlyph,
-  PlusGlyph,
   SizeGlyph,
   StrikeGlyph,
   TextColorGlyph,
@@ -377,8 +378,8 @@ export function NodeToolbar(props: NodeToolbarProps): JSX.Element {
         onPointerDown={(event) => { event.stopPropagation() }}
       >
         <div className="mm-node-toolbar__group">
-          {button(t('canvas.child'), <PlusGlyph size={15} />, () => emit({ type: 'addChild' }), { hint: 'Tab' })}
-          {button(t('canvas.sibling'), <PlusGlyph size={15} />, () => emit({ type: 'addSibling' }), { hint: 'Enter' })}
+          {button(t('canvas.child'), <AddChildGlyph size={15} />, () => emit({ type: 'addChild' }), { hint: 'Tab' })}
+          {button(t('canvas.sibling'), <AddSiblingGlyph size={15} />, () => emit({ type: 'addSibling' }), { hint: 'Enter' })}
           {button(t('canvas.editText'), <PencilGlyph size={15} />, () => emit({ type: 'editText' }), { hint: 'Alt+Enter' })}
         </div>
         <span className="mm-node-toolbar__sep" aria-hidden="true" />

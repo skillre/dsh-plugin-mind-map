@@ -827,14 +827,40 @@ describe('the canvas', () => {
     expect(screen.getByDisplayValue('产品发布计划')).toBeTruthy()
   })
 
-  it('shows the floating toolbar on selection and toggles whole-node styles with undo', async () => {
+  it('shows the floating toolbar only while editing a title and distinguishes structure actions', () => {
+    const editor = editorFor(sample())
+    render(<Canvas {...canvasProps(editor)} />)
+    fireEvent.click(screen.getByText('A'))
+    expect(screen.queryByRole('toolbar', { name: '节点编辑栏' })).toBeNull()
+
+    fireEvent.doubleClick(screen.getByText('A'))
+    const toolbar = screen.getByRole('toolbar', { name: '节点编辑栏' })
+    const child = within(toolbar).getByRole('button', { name: '子节点' })
+    const sibling = within(toolbar).getByRole('button', { name: '同级节点' })
+    const childSvg = child.querySelector('svg')?.innerHTML ?? ''
+    const siblingSvg = sibling.querySelector('svg')?.innerHTML ?? ''
+    expect(childSvg).not.toBe(siblingSvg)
+    expect(childSvg.match(/<rect/g)?.length ?? 0).toBe(1)
+    expect(siblingSvg.match(/<rect/g)?.length ?? 0).toBe(2)
+
+    fireEvent.keyDown(screen.getByLabelText('改名'), { key: 'Escape' })
+    expect(screen.queryByRole('toolbar', { name: '节点编辑栏' })).toBeNull()
+
+    fireEvent.doubleClick(screen.getByText('A'))
+    expect(screen.getByRole('toolbar', { name: '节点编辑栏' })).toBeTruthy()
+    fireEvent.keyDown(screen.getByLabelText('改名'), { key: 'Enter' })
+    expect(screen.queryByRole('toolbar', { name: '节点编辑栏' })).toBeNull()
+  })
+
+  it('toggles whole-node styles from the editing toolbar with undo', async () => {
     const { editor } = renderLive()
     await screen.findByText('B')
+    fireEvent.doubleClick(screen.getByText('A'))
     const toolbar = screen.getByRole('toolbar', { name: '节点编辑栏' })
     expect(within(toolbar).getByRole('button', { name: '加粗' }).getAttribute('aria-pressed')).toBe('false')
 
-    fireEvent.click(screen.getByText('A'))
     const bold = within(toolbar).getByRole('button', { name: '加粗' })
+    fireEvent.pointerDown(bold)
     fireEvent.click(bold)
     await waitFor(() => {
       expect(editor().state?.nodes.find((node) => node.title === 'A')?.style).toEqual({ bold: true })
@@ -842,7 +868,11 @@ describe('the canvas', () => {
     await waitFor(() => {
       expect(within(toolbar).getByRole('button', { name: '加粗' }).getAttribute('aria-pressed')).toBe('true')
     })
+    // Formatting keeps the title edit active so typing can continue.
+    expect(screen.getByLabelText('改名')).toBeTruthy()
 
+    fireEvent.keyDown(screen.getByLabelText('改名'), { key: 'Enter' })
+    expect(screen.queryByRole('toolbar', { name: '节点编辑栏' })).toBeNull()
     fireEvent.keyDown(screen.getByRole('application'), { key: 'z', metaKey: true })
     await waitFor(() => {
       expect(editor().state?.nodes.find((node) => node.title === 'A')?.style).toBeUndefined()
@@ -874,7 +904,7 @@ describe('the canvas', () => {
   it('offers colour, fill, font size, alignment and width menus on the toolbar', async () => {
     const { editor } = renderLive()
     await screen.findByText('B')
-    fireEvent.click(screen.getByText('A'))
+    fireEvent.doubleClick(screen.getByText('A'))
     const toolbar = screen.getByRole('toolbar', { name: '节点编辑栏' })
     const byName = (pattern: RegExp): HTMLElement => within(toolbar).getByRole('button', { name: pattern })
 
@@ -929,6 +959,7 @@ describe('the canvas', () => {
 
     const nodeA = screen.getByText('A').closest('.mm-node') as HTMLElement
     const widthHandle = within(nodeA).getByLabelText('拖动调整宽度')
+    expect(widthHandle.getAttribute('title')).toBeNull()
     fireEvent.pointerDown(widthHandle, { pointerId: 1, button: 0, clientX: 100, clientY: 100 })
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 260, clientY: 100 })
     fireEvent.pointerUp(window, { pointerId: 1 })
@@ -942,6 +973,7 @@ describe('the canvas', () => {
     })
 
     const cornerHandle = within(nodeA).getByLabelText('拖动调整宽度和最小高度')
+    expect(cornerHandle.getAttribute('title')).toBeNull()
     fireEvent.pointerDown(cornerHandle, { pointerId: 2, button: 0, clientX: 100, clientY: 100 })
     fireEvent.pointerMove(window, { pointerId: 2, clientX: 100, clientY: 250 })
     fireEvent.keyDown(window, { key: 'Escape' })
@@ -996,16 +1028,28 @@ describe('the canvas', () => {
     expect((screen.getByLabelText('备注') as HTMLTextAreaElement).value).toBe('完整备注内容')
   })
 
-  it('provides a keyboard entry into the floating toolbar with F6 and supports formatting shortcuts', async () => {
+  it('provides a keyboard path into the editing toolbar with F6 and supports formatting shortcuts', async () => {
     const editor = editorFor(sample())
     render(<Canvas {...canvasProps(editor)} />)
     const viewport = screen.getByRole('application')
     viewport.focus()
     fireEvent.keyDown(viewport, { key: 'F6' })
+    expect(screen.queryByRole('toolbar', { name: '节点编辑栏' })).toBeNull()
+    expect(document.activeElement).toBe(viewport)
+
+    fireEvent.doubleClick(screen.getByText('A'))
+    const input = screen.getByLabelText('改名')
+    expect(document.activeElement).toBe(input)
+    fireEvent.keyDown(input, { key: 'F6' })
     const toolbar = screen.getByRole('toolbar', { name: '节点编辑栏' })
     expect(toolbar.contains(document.activeElement)).toBe(true)
+    // F6 moved focus without committing the in-progress title edit.
+    expect(screen.getByLabelText('改名')).toBeTruthy()
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'F6' })
-    expect(document.activeElement).toBe(viewport)
+    expect(document.activeElement).toBe(input)
+    expect(screen.getByRole('toolbar', { name: '节点编辑栏' })).toBeTruthy()
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.queryByRole('toolbar', { name: '节点编辑栏' })).toBeNull()
 
     fireEvent.click(screen.getByText('A'))
     fireEvent.keyDown(viewport, { key: 'b', ctrlKey: true })
@@ -1017,9 +1061,12 @@ describe('the canvas', () => {
   it('disables delete for the root in the floating toolbar', () => {
     const editor = editorFor(sample())
     render(<Canvas {...canvasProps(editor)} />)
-    const toolbar = screen.getByRole('toolbar', { name: '节点编辑栏' })
+    fireEvent.doubleClick(screen.getByText('Root'))
+    let toolbar = screen.getByRole('toolbar', { name: '节点编辑栏' })
     expect((within(toolbar).getByRole('button', { name: '删除' }) as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.click(screen.getByText('A'))
+    fireEvent.keyDown(screen.getByLabelText('改名'), { key: 'Escape' })
+    fireEvent.doubleClick(screen.getByText('A'))
+    toolbar = screen.getByRole('toolbar', { name: '节点编辑栏' })
     expect((within(toolbar).getByRole('button', { name: '删除' }) as HTMLButtonElement).disabled).toBe(false)
   })
 })

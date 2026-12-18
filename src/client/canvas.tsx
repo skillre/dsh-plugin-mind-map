@@ -1131,24 +1131,27 @@ export function Canvas(props: CanvasProps): JSX.Element {
         return
       }
     }
-    // Text fields own their keys — native undo, word navigation, IME and
-    // clipboard semantics must survive untouched.
-    if (textEntry) return
-
-    // F6 provides a keyboard path into the floating toolbar; Tab inside the
-    // title textarea keeps its existing "commit + add child" semantics.
+    // F6 provides a keyboard path into the floating toolbar. With the toolbar
+    // visible only while editing, this must work from the title textarea too;
+    // Tab inside that textarea keeps its "commit + add child" semantics.
     if (key === 'F6' && !mod && !event.altKey && !event.shiftKey) {
-      event.preventDefault()
       const toolbar = canvasRoot.current?.querySelector<HTMLElement>('.mm-node-toolbar')
       if (toolbar === null || toolbar === undefined) return
+      event.preventDefault()
       const activeElement = document.activeElement
       if (activeElement instanceof HTMLElement && toolbar.contains(activeElement)) {
-        focusViewport()
+        const titleInput = canvasRoot.current?.querySelector<HTMLTextAreaElement>('.mm-node__input')
+        if (titleInput !== null && titleInput !== undefined) titleInput.focus({ preventScroll: true })
+        else focusViewport()
         return
       }
       toolbar.querySelector<HTMLElement>('button:not([disabled])')?.focus({ preventScroll: true })
       return
     }
+
+    // Text fields own their keys — native undo, word navigation, IME and
+    // clipboard semantics must survive untouched.
+    if (textEntry) return
 
     if (!event.altKey && mod) {
       const lower = key.toLowerCase()
@@ -1585,7 +1588,9 @@ export function Canvas(props: CanvasProps): JSX.Element {
         height: selectedEntry.height * view.scale,
       }
     : null
-  const toolbarVisible = selectedNode !== null
+  const editingTitle = editing?.kind === 'title' && editing.id === selected
+  const toolbarVisible = editingTitle
+    && selectedNode !== null
     && toolbarAnchor !== null
     && drag === null
     && menu === null
@@ -1878,7 +1883,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
             t={t}
             anchor={toolbarAnchor}
             viewport={viewportSize}
-            editingTitle={editing?.kind === 'title' && editing.id === selected}
+            editingTitle={editingTitle}
             rightInset={drawer ? 372 : 8}
             onCommand={runNodeCommand}
           />
@@ -2245,7 +2250,13 @@ function NodeBox(props: {
               style={textStyle}
               value={props.editing?.value ?? ''}
               onChange={(event) => props.onEditChange(event.target.value)}
-              onBlur={() => props.onEditCommit(false, node.id)}
+              onBlur={(event) => {
+                // Keyboard focus entering the toolbar (F6) must not commit and
+                // unmount the very controls the user just moved to.
+                const next = event.relatedTarget
+                if (next instanceof Element && next.closest('.mm-node-toolbar, .mm-node-popover') !== null) return
+                props.onEditCommit(false, node.id)
+              }}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing || event.keyCode === 229) return
                 if (event.key === 'Enter') {
@@ -2329,7 +2340,6 @@ function NodeBox(props: {
             type="button"
             className="mm-node__resize mm-node__resize--x"
             aria-label={t('canvas.resizeWidth')}
-            title={t('canvas.resizeWidth')}
             tabIndex={-1}
             onPointerDown={(event) => props.onResizeStart(event, 'width')}
             onClick={(event) => event.stopPropagation()}
@@ -2338,7 +2348,6 @@ function NodeBox(props: {
             type="button"
             className="mm-node__resize mm-node__resize--both"
             aria-label={t('canvas.resizeSize')}
-            title={t('canvas.resizeSize')}
             tabIndex={-1}
             onPointerDown={(event) => props.onResizeStart(event, 'both')}
             onClick={(event) => event.stopPropagation()}
