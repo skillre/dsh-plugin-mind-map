@@ -18,6 +18,7 @@ import {
   nodesFromOutline,
   type MapState,
 } from '../src/client/tree.js'
+import { uniformiseNodes, type TidyNodeMeasure } from '../src/client/tidy.js'
 import { zh } from '../src/client/text.js'
 import type { MindMap } from '../src/types.js'
 
@@ -140,6 +141,7 @@ function rootIdOf(editor: Editor): string {
 function renderLive(
   api: ClientApi = stubApi(),
   source: MapState = sample(),
+  measureTidy?: TidyNodeMeasure,
 ): { api: ClientApi; editor: () => Editor } {
   api.load = vi.fn(async () => ({
     id: 'map-1', workspaceId: 'ws-a', title: source.title, nodes: source.nodes,
@@ -149,7 +151,7 @@ function renderLive(
   function Harness(): JSX.Element {
     const editor = useEditor(api, 'ws-a', 'map-1')
     latest = editor
-    return <Canvas {...canvasProps(editor)} />
+    return <Canvas {...canvasProps(editor)} {...(measureTidy === undefined ? {} : { measureTidy })} />
   }
   render(<Harness />)
   return { api, editor: () => latest as Editor }
@@ -1068,5 +1070,278 @@ describe('the canvas', () => {
     fireEvent.doubleClick(screen.getByText('A'))
     toolbar = screen.getByRole('toolbar', { name: '节点编辑栏' })
     expect((within(toolbar).getByRole('button', { name: '删除' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('does not list any Move to entries in the node context menu', () => {
+    renderLive()
+    return screen.findByText('A').then(async () => {
+      fireEvent.contextMenu(screen.getByText('A').closest('.mm-node') as HTMLElement)
+      const menu = await screen.findByRole('menu')
+      const labels = within(menu).getAllByRole('menuitem').map(
+        (item) => item.querySelector('.mm-menu__label')?.textContent ?? '',
+      )
+      expect(labels.some((label) => /移动到|Move to/.test(label))).toBe(false)
+      expect(labels).toEqual(expect.arrayContaining(['子节点', '同级节点', '改名', '复制为 Markdown']))
+    })
+  })
+
+  /** Deterministic tidy measurements: short natural lines, root is tallest. */
+  const tidyMeasure: TidyNodeMeasure = (_element, node, width) => {
+    if (width === null) return node.parentId === null ? 120 : 96
+    return node.parentId === null ? 50 : 40
+  }
+
+  it('tidies every node, including the root and a collapsed descendant, in one undoable commit', async () => {
+    const { editor } = renderLive(undefined, undefined, tidyMeasure)
+    await screen.findByText('A1')
+    const nodeA = screen.getByText('A').closest('.mm-node') as HTMLElement
+    fireEvent.click(within(nodeA).getByTitle(/^折叠/))
+    await waitFor(() => {
+      expect(editor().state?.nodes.find((node) => node.title === 'A')?.collapsed).toBe(true)
+    })
+    expect(screen.queryByText('A1')).toBeNull()
+
+    const before = editor().state as MapState
+    fireEvent.click(screen.getByRole('button', { name: '全局整理' }))
+    await waitFor(() => {
+      const after = editor().state
+      expect(after?.nodes.every((node) => node.style?.width === 160 && node.style?.minHeight === 51)).toBe(true)
+    })
+    const after = editor().state as MapState
+    expect(after.nodes).toHaveLength(4)
+    for (const node of after.nodes) expect(node.style?.width).toBe(160)
+    expect(await screen.findByText(/已统一为 160 × 51/)).toBeTruthy()
+
+    fireEvent.keyDown(screen.getByRole('application'), { key: 'z', metaKey: true })
+    await waitFor(() => {
+      expect(editor().state?.nodes.every((node) => node.style === undefined)).toBe(true)
+      expect(editor().state?.nodes.find((node) => node.title === 'A')?.collapsed).toBe(true)
+    })
+    expect(editor().state).toEqual(before)
+    expect(editor().canRedo).toBe(true)
+  })
+
+  it('treats a second tidy with the same size as a no-op and keeps a custom text style', async () => {
+    const base = sample()
+    const sized = uniformiseNodes(base, 160, 51)
+    const styled: MapState = {
+      ...sized,
+      nodes: sized.nodes.map((node) => (
+        node.title === 'A'
+          ? { ...node, style: { ...(node.style ?? {}), bold: true, fillColor: 'green' as const } }
+          : node
+      )),
+    }
+    const editor = editorFor(styled)
+    render(<Canvas {...canvasProps(editor)} measureTidy={tidyMeasure} />)
+    fireEvent.click(screen.getByRole('button', { name: '全局整理' }))
+    await screen.findByText('节点尺寸已统一')
+    expect(editor.canUndo).toBe(false)
+    expect(editor.state?.nodes.find((node) => node.title === 'A')?.style).toEqual({
+      bold: true,
+      fillColor: 'green',
+      width: 160,
+      minHeight: 51,
+    })
+  })
+
+  it('leaves the map untouched and reports failure when tidy cannot measure a node', async () => {
+    const { editor } = renderLive(undefined, undefined, () => null)
+    await screen.findByText('B')
+    const before = editor().state
+    fireEvent.click(screen.getByRole('button', { name: '全局整理' }))
+    await screen.findByText('无法测量节点尺寸，请稍后重试')
+    expect(editor().state).toBe(before)
+    expect(editor().canUndo).toBe(false)
+  })
+
+  it('requires 4px of pointer travel before starting a drag preview', async () => {
+    const { editor } = renderLive()
+    await screen.findByText('B')
+    const state = editor().state as MapState
+    const b = state.nodes.find((node) => node.title === 'B')
+    const entry = b === undefined ? undefined : layoutTree(state.nodes).byId.get(b.id)
+    if (b === undefined || entry === undefined) throw new Error('missing B')
+    const viewport = screen.getByRole('application')
+    const source = screen.getByText('B').closest('.mm-node') as HTMLElement
+    const from = worldToClient(entry.x + 10, entry.y + 10)
+    fireEvent.pointerDown(source, { button: 0, pointerId: 11, clientX: from.clientX, clientY: from.clientY })
+    fireEvent.pointerMove(viewport, { pointerId: 11, clientX: from.clientX + 2, clientY: from.clientY + 2 })
+    expect(document.querySelector('.mm-drag-ghost')).toBeNull()
+    expect(viewport.getAttribute('data-dragging')).toBeNull()
+    fireEvent.pointerUp(viewport, { pointerId: 11 })
+    expect(editor().state).toBe(state)
+    expect(editor().canUndo).toBe(false)
+  })
+
+  it('shows a ghost, source placeholder and landing slot while dragging without committing', async () => {
+    const { editor } = renderLive()
+    await screen.findByText('B')
+    const state = editor().state as MapState
+    const layout = layoutTree(state.nodes)
+    const a = state.nodes.find((node) => node.title === 'A')
+    const b = state.nodes.find((node) => node.title === 'B')
+    const aEntry = a === undefined ? undefined : layout.byId.get(a.id)
+    const bEntry = b === undefined ? undefined : layout.byId.get(b.id)
+    if (a === undefined || b === undefined || aEntry === undefined || bEntry === undefined) {
+      throw new Error('missing sample nodes')
+    }
+    const viewport = screen.getByRole('application')
+    const source = screen.getByText('B').closest('.mm-node') as HTMLElement
+    const from = worldToClient(bEntry.x + 10, bEntry.y + 10)
+    const to = worldToClient(aEntry.x + aEntry.width / 2, aEntry.y + aEntry.height / 2)
+    fireEvent.pointerDown(source, { button: 0, pointerId: 21, clientX: from.clientX, clientY: from.clientY })
+    fireEvent.pointerMove(viewport, { pointerId: 21, clientX: to.clientX, clientY: to.clientY })
+
+    await waitFor(() => { expect(document.querySelector('.mm-drag-ghost')).not.toBeNull() })
+    expect(viewport.getAttribute('data-dragging')).toBe('true')
+    expect(viewport.getAttribute('data-drag-motion')).toBe('true')
+    // The original DOM element stays mounted as the source placeholder, so
+    // pointer capture is not lost when the preview reflows everything else.
+    expect(document.querySelector('.mm-node[data-drag-role="source"]')).toBe(source)
+    expect(document.querySelector('.mm-drag-slot')).not.toBeNull()
+    expect(screen.getByText('放到「A」下')).toBeTruthy()
+    expect(screen.getByText('A').closest('.mm-node')?.getAttribute('data-drop-state')).toBe('child')
+    // Preview is pure render state: no document mutation, history or autosave.
+    expect(editor().state).toBe(state)
+    expect(editor().canUndo).toBe(false)
+
+    fireEvent.pointerUp(viewport, { pointerId: 21 })
+    await waitFor(() => {
+      expect(editor().state?.nodes.find((node) => node.id === b.id)?.parentId).toBe(a.id)
+    })
+    expect(document.querySelector('.mm-drag-ghost')).toBeNull()
+    expect(document.querySelector('.mm-drag-slot')).toBeNull()
+    expect(editor().canUndo).toBe(true)
+    expect(editor().state?.nodes.filter((node) => node.id === b.id)).toHaveLength(1)
+
+    fireEvent.keyDown(viewport, { key: 'z', metaKey: true })
+    await waitFor(() => {
+      expect(editor().state?.nodes.find((node) => node.id === b.id)?.parentId).toBe(state.nodes.find((node) => node.id === b.id)?.parentId)
+    })
+    expect(editor().canUndo).toBe(false)
+  })
+
+  it('previews and commits a sibling reorder when dropped on the top edge', async () => {
+    const { editor } = renderLive()
+    await screen.findByText('B')
+    const state = editor().state as MapState
+    const layout = layoutTree(state.nodes)
+    const a = state.nodes.find((node) => node.title === 'A')
+    const b = state.nodes.find((node) => node.title === 'B')
+    const aEntry = a === undefined ? undefined : layout.byId.get(a.id)
+    const bEntry = b === undefined ? undefined : layout.byId.get(b.id)
+    if (a === undefined || b === undefined || aEntry === undefined || bEntry === undefined) {
+      throw new Error('missing sample nodes')
+    }
+    const viewport = screen.getByRole('application')
+    const source = screen.getByText('B').closest('.mm-node') as HTMLElement
+    const from = worldToClient(bEntry.x + 10, bEntry.y + 10)
+    const to = worldToClient(aEntry.x + 10, aEntry.y + aEntry.height * 0.1)
+    fireEvent.pointerDown(source, { button: 0, pointerId: 22, clientX: from.clientX, clientY: from.clientY })
+    fireEvent.pointerMove(viewport, { pointerId: 22, clientX: to.clientX, clientY: to.clientY })
+    await waitFor(() => { expect(document.querySelector('.mm-drag-slot')).not.toBeNull() })
+    expect(screen.getByText('插到「A」之前')).toBeTruthy()
+    expect(screen.getByText('A').closest('.mm-node')?.getAttribute('data-drop-state')).toBe('before')
+    fireEvent.pointerUp(viewport, { pointerId: 22 })
+    await waitFor(() => {
+      const root = rootIdOf(editor())
+      expect(childrenOf(editor().state?.nodes ?? [], root).map((node) => node.title)).toEqual(['B', 'A'])
+    })
+    expect(editor().canUndo).toBe(true)
+    fireEvent.keyDown(viewport, { key: 'z', metaKey: true })
+    await waitFor(() => {
+      const root = rootIdOf(editor())
+      expect(childrenOf(editor().state?.nodes ?? [], root).map((node) => node.title)).toEqual(['A', 'B'])
+    })
+    expect(editor().canUndo).toBe(false)
+  })
+
+  it('previews expanding a collapsed target, cancels cleanly, then commits expand+move as one undo step', async () => {
+    const initial = sample()
+    const aId = initial.nodes.find((node) => node.title === 'A')?.id ?? ''
+    const bId = initial.nodes.find((node) => node.title === 'B')?.id ?? ''
+    const { editor } = renderLive(undefined, toggleCollapsed(initial, aId))
+    await screen.findByText('B')
+    expect(screen.queryByText('A1')).toBeNull()
+    const before = editor().state as MapState
+    const viewport = screen.getByRole('application')
+    const dragBIntoA = async (pointerId: number): Promise<void> => {
+      const current = editor().state as MapState
+      const layout = layoutTree(current.nodes)
+      const aEntry = layout.byId.get(aId)
+      const bEntry = layout.byId.get(bId)
+      if (aEntry === undefined || bEntry === undefined) throw new Error('missing layout')
+      const source = document.querySelector(`.mm-node[data-node-id="${bId}"]`) as HTMLElement
+      const from = worldToClient(bEntry.x + 10, bEntry.y + 10)
+      const to = worldToClient(aEntry.x + aEntry.width / 2, aEntry.y + aEntry.height / 2)
+      fireEvent.pointerDown(source, { button: 0, pointerId, clientX: from.clientX, clientY: from.clientY })
+      fireEvent.pointerMove(viewport, { pointerId, clientX: to.clientX, clientY: to.clientY })
+      await waitFor(() => { expect(document.querySelector('.mm-drag-slot')).not.toBeNull() })
+    }
+
+    await dragBIntoA(31)
+    // The preview opens A's branch so the user sees what the drop will reveal.
+    expect(screen.getByText('A1')).toBeTruthy()
+    expect(editor().state).toBe(before)
+    expect(editor().state?.nodes.find((node) => node.id === aId)?.collapsed).toBe(true)
+    fireEvent.keyDown(viewport, { key: 'Escape' })
+    await waitFor(() => { expect(document.querySelector('.mm-drag-ghost')).toBeNull() })
+    expect(screen.queryByText('A1')).toBeNull()
+    expect(editor().state).toBe(before)
+    expect(editor().canUndo).toBe(false)
+
+    await dragBIntoA(32)
+    fireEvent.pointerUp(viewport, { pointerId: 32 })
+    await waitFor(() => {
+      const after = editor().state
+      expect(after?.nodes.find((node) => node.id === aId)?.collapsed).toBe(false)
+      expect(after?.nodes.find((node) => node.id === bId)?.parentId).toBe(aId)
+    })
+    fireEvent.keyDown(viewport, { key: 'z', metaKey: true })
+    await waitFor(() => {
+      const after = editor().state
+      expect(after?.nodes.find((node) => node.id === aId)?.collapsed).toBe(true)
+      expect(after?.nodes.find((node) => node.id === bId)?.parentId).not.toBe(aId)
+    })
+  })
+
+  it('does not drag the root and refuses to preview dropping into its own descendant', async () => {
+    const { editor } = renderLive()
+    await screen.findByText('A1')
+    const state = editor().state as MapState
+    const layout = layoutTree(state.nodes)
+    const root = state.nodes.find((node) => node.parentId === null)
+    const a = state.nodes.find((node) => node.title === 'A')
+    const a1 = state.nodes.find((node) => node.title === 'A1')
+    if (root === undefined || a === undefined || a1 === undefined) throw new Error('missing sample nodes')
+    const rootEntry = layout.byId.get(root.id)
+    const aEntry = layout.byId.get(a.id)
+    const a1Entry = layout.byId.get(a1.id)
+    if (rootEntry === undefined || aEntry === undefined || a1Entry === undefined) throw new Error('missing layout')
+    const viewport = screen.getByRole('application')
+
+    const rootEl = screen.getByText('Root').closest('.mm-node') as HTMLElement
+    const rootFrom = worldToClient(rootEntry.x + 10, rootEntry.y + 10)
+    const aTo = worldToClient(aEntry.x + 10, aEntry.y + 10)
+    fireEvent.pointerDown(rootEl, { button: 0, pointerId: 41, clientX: rootFrom.clientX, clientY: rootFrom.clientY })
+    fireEvent.pointerMove(viewport, { pointerId: 41, clientX: aTo.clientX, clientY: aTo.clientY })
+    expect(document.querySelector('.mm-drag-ghost')).toBeNull()
+    expect(viewport.getAttribute('data-dragging')).toBeNull()
+    fireEvent.pointerUp(viewport, { pointerId: 41 })
+    expect(editor().state).toBe(state)
+
+    const aEl = document.querySelector(`.mm-node[data-node-id="${a.id}"]`) as HTMLElement
+    const aFrom = worldToClient(aEntry.x + 10, aEntry.y + 10)
+    const a1To = worldToClient(a1Entry.x + a1Entry.width / 2, a1Entry.y + a1Entry.height / 2)
+    fireEvent.pointerDown(aEl, { button: 0, pointerId: 42, clientX: aFrom.clientX, clientY: aFrom.clientY })
+    fireEvent.pointerMove(viewport, { pointerId: 42, clientX: a1To.clientX, clientY: a1To.clientY })
+    await waitFor(() => { expect(document.querySelector('.mm-drag-ghost')).not.toBeNull() })
+    expect(document.querySelector('.mm-drag-slot')).toBeNull()
+    expect(screen.getByText('不能放到自己的子节点里')).toBeTruthy()
+    expect(document.querySelector('.mm-node[data-drop-state]')).toBeNull()
+    fireEvent.pointerUp(viewport, { pointerId: 42 })
+    expect(editor().state).toBe(state)
+    expect(editor().canUndo).toBe(false)
   })
 })

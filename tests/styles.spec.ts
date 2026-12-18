@@ -94,4 +94,17 @@ describe('the stylesheet', () => {
     expect(corner).toContain('height: 16px')
     expect(STYLES).not.toContain('.mm-node__resize:focus-visible')
   })
+
+  it('centres node content for uniform heights and keeps the drag preview layers', () => {
+    const node = declarations('.mm-node {')
+    expect(node).toContain('display: flex')
+    expect(node).toContain('align-items: center')
+    expect(STYLES).toContain('.mm-tidy-stage {')
+    expect(STYLES).toContain('.mm-drag-ghost {')
+    expect(STYLES).toContain('.mm-node[data-drop-state]')
+    expect(STYLES).toContain('.mm-edge--drag')
+    expect(declarations('.mm-node.mm-drag-slot {')).toContain('border: 1px dashed var(--mm-focus)')
+    const label = declarations('.mm-drag-label {')
+    expect(Number(label.match(/z-index:\s*(\d+)/)?.[1] ?? 0)).toBeGreaterThan(36)
+  })
 })

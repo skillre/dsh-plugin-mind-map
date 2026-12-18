@@ -23,10 +23,21 @@ import type { MindNode, NodeStyle } from '../types.js'
 import { LIMITS, STYLE_LIMITS, normaliseNodeTitle } from '../types.js'
 import type { ClientApi } from './api.js'
 import type { ClientLocaleLike } from './contracts.js'
+import {
+  intentAt,
+  planDrop,
+  zoneAt,
+  type DropIntent,
+  type DropPlan,
+  type DropZone,
+} from './drag-preview.js'
 import type { Editor } from './editor.js'
 import { measureNodeElement, type NodeMeasure } from './measure.js'
+import { NodeSurface, nodeTitleStyle } from './node-surface.js'
 import { NodeToolbar, type NodeToolbarAction } from './node-toolbar.js'
 import { format, type Translate } from './text.js'
+import { TidyMeasureStage } from './tidy-measure.js'
+import { uniformiseNodes, type TidyNodeMeasure, type UniformSize } from './tidy.js'
 import {
   addChild,
   addSibling,
@@ -41,7 +52,6 @@ import {
   resetNodeTextStyle,
   reorderNode,
   rename,
-  moveNode,
   setNodeMinHeight,
   setNote,
   setNodeWidth,
@@ -54,7 +64,6 @@ import {
 } from './tree.js'
 import {
   BackGlyph,
-  ChevronGlyph,
   CloseGlyph,
   CopyGlyph,
   FitGlyph,
@@ -62,13 +71,13 @@ import {
   MapGlyph,
   Menu,
   Modal,
-  NoteGlyph,
   PanelGlyph,
   PencilGlyph,
   PlusGlyph,
   RedoGlyph,
   SearchGlyph,
   StyleHost,
+  TidyGlyph,
   TrashGlyph,
   UndoGlyph,
   WarningGlyph,
@@ -96,17 +105,59 @@ type Editing =
   }
   | { readonly kind: 'note'; readonly id: string; readonly value: string }
 
-/** A drag in progress. */
-interface Drag {
+/** The live pointer session behind one drag (ref-only: no renders per move). */
+interface DragSession {
   readonly id: string
-  /** Where the pointer is, in world coordinates. */
-  readonly x: number
-  readonly y: number
-  /** The node the pointer is over, if any. */
-  readonly over: string | null
-  /** When over a node, whether the pointer is near its top or bottom edge. */
-  readonly edge: 'top' | 'bottom' | 'center' | null
+  readonly pointerId: number
+  readonly captureElement: HTMLElement
+  /** Pointer position when the press (not the drag) started, in client pixels. */
+  readonly startClientX: number
+  readonly startClientY: number
+  /** Pointer position inside the node box when grabbed, in screen pixels. */
+  readonly grabScreenX: number
+  readonly grabScreenY: number
+  /** Latest pointer position, in client pixels. */
+  lastClientX: number
+  lastClientY: number
+  /** False until the pointer has moved past the activation threshold. */
+  active: boolean
+  /** Nodes that can never be a target (the dragged subtree). */
+  forbidden: ReadonlySet<string> | null
+  over: string | null
+  zone: DropZone | null
+  invalid: boolean
+  intent: DropIntent | null
+  plan: DropPlan | null
+  /** Identity of the last React view pushed, so redraws only happen on change. */
+  reactKey: string
 }
+
+/** The render-facing drag state. Pointer coordinates stay in `dragRef`. */
+interface DragView {
+  readonly id: string
+  readonly plan: DropPlan | null
+  readonly targetId: string | null
+  readonly zone: DropZone | null
+  readonly invalid: boolean
+}
+
+/** One node box to draw, plus its committed anchor for the preview animation. */
+interface NodeView {
+  readonly key: string
+  readonly entry: LayoutNode
+  readonly baseEntry: LayoutNode | null
+  readonly dragRole: 'source' | null
+  readonly dropState: 'child' | 'before' | 'after' | null
+  readonly entering: boolean
+  readonly selected: boolean
+}
+
+/** Pointer travel before a press becomes a drag. */
+const DRAG_THRESHOLD_PX = 4
+/** Screen-pixel dead band around the 28% / 72% target zones. */
+const DRAG_ZONE_HYSTERESIS_PX = 6
+/** Preview reflow transition; keep in sync with the stylesheet. */
+const DRAG_TRANSITION_MS = 170
 
 /** A resize gesture in progress; transient until pointerup commits once. */
 interface ResizeSession {
@@ -226,6 +277,8 @@ export interface CanvasProps {
   readonly revealSource: ((sessionId: string, messageId: string) => boolean) | undefined
   /** DOM measurement adapter; tests can inject deterministic sizes. */
   readonly measure?: NodeMeasure
+  /** Measurement adapter for the hidden tidy stage; tests can inject heights. */
+  readonly measureTidy?: TidyNodeMeasure
 }
 
 /**
@@ -240,7 +293,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const [selected, setSelected] = useState<string | null>(null)
   const [editing, setEditingState] = useState<Editing | null>(null)
   const [view, setView] = useState<View>({ x: 40, y: 40, scale: 1 })
-  const [drag, setDrag] = useState<Drag | null>(null)
+  const [dragView, setDragView] = useState<DragView | null>(null)
+  const [dragMotion, setDragMotion] = useState(false)
   const [findOpen, setFindOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [drawer, setDrawer] = useState(false)
@@ -252,6 +306,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
     readonly sizes: ReadonlyMap<string, NodeMeasurement>
   }>(() => ({ mapId: null, sizes: new Map() }))
   const [resize, setResizeState] = useState<ResizeSession | null>(null)
+  const [tidy, setTidy] = useState<{ readonly jobId: number; readonly state: MapState } | null>(null)
+  const [tidyNotice, setTidyNotice] = useState('')
   const [revealVersion, setRevealVersion] = useState(0)
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
   const canvasRoot = useRef<HTMLDivElement | null>(null)
@@ -272,7 +328,13 @@ export function Canvas(props: CanvasProps): JSX.Element {
   /** Editing state mirrored so Enter + blur in the same tick cannot commit twice. */
   const editingRef = useRef<Editing | null>(null)
   /** Live drag data for the window-level release listener. */
-  const dragRef = useRef<Drag | null>(null)
+  const dragRef = useRef<DragSession | null>(null)
+  /** Ghost DOM node, positioned directly on pointer moves. */
+  const ghostRef = useRef<HTMLDivElement | null>(null)
+  /** Viewport rect captured at pending start; the view is locked while dragging. */
+  const viewportRectRef = useRef<DOMRect | null>(null)
+  /** Keeps preview motion enabled for a moment after a cancelled drag. */
+  const dragMotionTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** Set while a pan gesture is running. */
   const pan = useRef<{ x: number; y: number; originX: number; originY: number } | null>(null)
   /** The world position the selected node had before the last edit. */
@@ -282,6 +344,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
   /** Live resize session for window-level pointer listeners. */
   const resizeRef = useRef<ResizeSession | null>(null)
   const anchorTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const tidySeq = useRef(0)
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingReveal = useRef<string | null>(null)
 
   const activeMeasurements = state !== null && measurements.mapId === state.id
@@ -302,14 +366,19 @@ export function Canvas(props: CanvasProps): JSX.Element {
     setEditingState(next)
   }, [])
 
-  const setDragState = useCallback((next: Drag | null): void => {
-    dragRef.current = next
-    setDrag(next)
-  }, [])
-
   const setResize = useCallback((next: ResizeSession | null): void => {
     resizeRef.current = next
     setResizeState(next)
+  }, [])
+
+  /** Show a short status message above the dock; screen readers hear it too. */
+  const flashNotice = useCallback((message: string): void => {
+    setTidyNotice(message)
+    if (noticeTimer.current !== null) clearTimeout(noticeTimer.current)
+    noticeTimer.current = setTimeout(() => {
+      setTidyNotice('')
+      noticeTimer.current = null
+    }, 3200)
   }, [])
 
   const reportMeasure = useCallback((id: string, next: NodeMeasurement): void => {
@@ -494,6 +563,13 @@ export function Canvas(props: CanvasProps): JSX.Element {
 
   useEffect(() => () => {
     if (anchorTimer.current !== null) clearTimeout(anchorTimer.current)
+    if (noticeTimer.current !== null) clearTimeout(noticeTimer.current)
+    if (dragMotionTimer.current !== null) clearTimeout(dragMotionTimer.current)
+    const active = dragRef.current
+    if (active !== null) {
+      dragRef.current = null
+      releasePointerCapture(active.captureElement, active.pointerId)
+    }
   }, [])
 
   // Search/reveal may expand collapsed branches. Centre only once the target
@@ -923,6 +999,51 @@ export function Canvas(props: CanvasProps): JSX.Element {
       window.removeEventListener('keydown', onKey)
     }
   }, [cancelResize, finishResize, resize !== null])
+
+  /** Start one whole-map tidy session from the latest committed document. */
+  const startTidy = useCallback((): void => {
+    if (tidy !== null || dragRef.current !== null || resizeRef.current !== null) return
+    if (editingRef.current !== null) {
+      const committed = commitEditingState()
+      if (committed === null) return
+    }
+    const base = stateRef.current
+    if (base === null || base.nodes.length === 0) return
+    tidySeq.current += 1
+    setTidy({ jobId: tidySeq.current, state: base })
+  }, [commitEditingState, tidy])
+
+  /** Apply the measured common size once; stale measurements are discarded. */
+  const finishTidy = useCallback((size: UniformSize | null): void => {
+    const job = tidy
+    setTidy(null)
+    if (job === null) return
+    const current = stateRef.current
+    if (current === null || current.id !== job.state.id) return
+    if (current !== job.state) {
+      flashNotice(t('canvas.tidy.stale'))
+      return
+    }
+    if (size === null) {
+      flashNotice(t('canvas.tidy.failed'))
+      return
+    }
+    const next = uniformiseNodes(current, size.width, size.height)
+    if (next === current) {
+      flashNotice(t('canvas.tidy.already'))
+      return
+    }
+    const anchorId = selected ?? rootId ?? ''
+    withAnchor(anchorId, () => {
+      stateRef.current = next
+      editor.commit(next)
+    })
+    flashNotice(format(t('canvas.tidy.done'), {
+      width: size.width,
+      height: size.height,
+      count: next.nodes.length,
+    }))
+  }, [editor, flashNotice, rootId, selected, t, tidy, withAnchor])
 
   const isStyleAction = (action: NodeToolbarAction): boolean => (
     action.type === 'toggleStyle'
@@ -1366,6 +1487,31 @@ export function Canvas(props: CanvasProps): JSX.Element {
     }
   }, [])
 
+  /** Schedule or stop the short window that keeps preview transforms animated. */
+  const settleDragMotion = useCallback((keep: boolean): void => {
+    if (dragMotionTimer.current !== null) {
+      clearTimeout(dragMotionTimer.current)
+      dragMotionTimer.current = null
+    }
+    if (!keep) {
+      setDragMotion(false)
+      return
+    }
+    dragMotionTimer.current = setTimeout(() => {
+      dragMotionTimer.current = null
+      setDragMotion(false)
+    }, DRAG_TRANSITION_MS + 24)
+  }, [])
+
+  /** Drop the live session and its render state; optionally animate back. */
+  const clearDragView = useCallback((keepMotion: boolean): void => {
+    const active = dragRef.current
+    dragRef.current = null
+    setDragView(null)
+    if (active !== null) releasePointerCapture(active.captureElement, active.pointerId)
+    settleDragMotion(keepMotion)
+  }, [settleDragMotion])
+
   const onPointerCancel = useCallback((event: React.PointerEvent<HTMLDivElement>): void => {
     if (pan.current !== null) {
       pan.current = null
@@ -1375,8 +1521,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
         delete node.dataset.panning
       }
     }
-    if (dragRef.current !== null) setDragState(null)
-  }, [setDragState])
+    if (dragRef.current !== null) clearDragView(true)
+  }, [clearDragView])
 
   const onLostPointerCapture = useCallback((): void => {
     if (pan.current !== null) {
@@ -1386,8 +1532,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
     }
     // Releasing capture without a pointerup (browser gesture cancellation)
     // must not leave a ghost drag active.
-    if (dragRef.current !== null) setDragState(null)
-  }, [setDragState])
+    if (dragRef.current !== null) clearDragView(true)
+  }, [clearDragView])
 
   // A native, non-passive wheel listener: React registers wheel on the root as
   // passive, which makes preventDefault ineffective and lets the page/trackpad
@@ -1397,6 +1543,11 @@ export function Canvas(props: CanvasProps): JSX.Element {
     const node = viewport.current
     if (node === null) return
     const onWheel = (event: WheelEvent): void => {
+      // A drag's hit-testing and ghost both assume the view is fixed.
+      if (dragRef.current !== null) {
+        event.preventDefault()
+        return
+      }
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault()
         const rect = node.getBoundingClientRect()
@@ -1462,115 +1613,243 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const beginDrag = useCallback((event: React.PointerEvent<HTMLElement>, id: string): void => {
     if (event.button !== 0) return
     // A press that starts an edit is not a drag.
-    if ((event.target as HTMLElement).closest('input, textarea, button') !== null) return
+    if ((event.target as HTMLElement).closest('input, textarea, button, select') !== null) return
+    const base = stateRef.current
+    const dragged = base?.nodes.find((entry) => entry.id === id)
+    // The root has no parent and cannot be restructured by dragging.
+    if (base === null || dragged === undefined || dragged.parentId === null) return
+    const entry = layout?.byId.get(id)
+    if (entry === undefined || entry.hidden) return
     const viewportNode = viewport.current
     if (viewportNode === null) return
     setSelected(id)
     focusViewport()
     const rect = viewportNode.getBoundingClientRect()
-    const point = { x: (event.clientX - rect.left - view.x) / view.scale, y: (event.clientY - rect.top - view.y) / view.scale }
-    setDragState({ id, x: point.x, y: point.y, over: null, edge: null })
+    const viewNow = viewRef.current
+    const scale = viewNow.scale > 0 ? viewNow.scale : 1
+    const nodeScreenLeft = rect.left + viewNow.x + entry.x * scale
+    const nodeScreenTop = rect.top + viewNow.y + entry.y * scale
+    viewportRectRef.current = rect
+    if (dragMotionTimer.current !== null) {
+      clearTimeout(dragMotionTimer.current)
+      dragMotionTimer.current = null
+    }
+    setDragMotion(false)
+    dragRef.current = {
+      id,
+      pointerId: event.pointerId,
+      captureElement: event.currentTarget,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      grabScreenX: event.clientX - nodeScreenLeft,
+      grabScreenY: event.clientY - nodeScreenTop,
+      lastClientX: event.clientX,
+      lastClientY: event.clientY,
+      active: false,
+      forbidden: null,
+      over: null,
+      zone: null,
+      invalid: false,
+      intent: null,
+      plan: null,
+      reactKey: '',
+    }
     // Capture on the NODE, never on the viewport. Capturing on the viewport
     // retargets pointerup to it, so the browser computes click/dblclick on the
     // common ancestor (viewport) and the node's onDoubleClick never fires.
     capturePointer(event.currentTarget, event.pointerId)
-  }, [focusViewport, setDragState, view])
+  }, [focusViewport, layout])
+
+  /** Move the ghost to the latest pointer position, in viewport pixels. */
+  const placeGhost = useCallback((clientX: number, clientY: number): void => {
+    const active = dragRef.current
+    const ghost = ghostRef.current
+    const rect = viewportRectRef.current
+    if (active === null || !active.active || ghost === null || rect === null) return
+    const x = clientX - rect.left - active.grabScreenX
+    const y = clientY - rect.top - active.grabScreenY
+    ghost.style.transform = `translate3d(${String(x)}px, ${String(y)}px, 0)`
+  }, [])
 
   /** Track a drag and resolve its target. */
   const trackDrag = useCallback((event: React.PointerEvent<HTMLDivElement>): void => {
     const active = dragRef.current
-    if (active === null || layout === null || state === null) return
+    if (active === null || layout === null) return
+    if (active.pointerId !== event.pointerId) return
+    const base = stateRef.current
     const node = viewport.current
-    if (node === null) return
-    const rect = node.getBoundingClientRect()
-    const x = (event.clientX - rect.left - view.x) / view.scale
-    const y = (event.clientY - rect.top - view.y) / view.scale
-    // Hit-test against visible boxes only, and never against the dragged
-    // subtree: the requirement forbids dropping a node into its own descendants.
-    const forbidden = new Set([active.id, ...descendantsOf(state.nodes, active.id).map((entry) => entry.id)])
+    if (node === null || base === null) return
+    active.lastClientX = event.clientX
+    active.lastClientY = event.clientY
+
+    if (!active.active) {
+      const dx = event.clientX - active.startClientX
+      const dy = event.clientY - active.startClientY
+      if (dx * dx + dy * dy <= DRAG_THRESHOLD_PX * DRAG_THRESHOLD_PX) return
+      active.active = true
+      active.forbidden = new Set([
+        active.id,
+        ...descendantsOf(base.nodes, active.id).map((entry) => entry.id),
+      ])
+      const rect = viewportRectRef.current ?? node.getBoundingClientRect()
+      viewportRectRef.current = rect
+      active.reactKey = ''
+      setDragMotion(true)
+      setDragView({ id: active.id, plan: null, targetId: null, zone: null, invalid: false })
+    }
+
+    const rect = viewportRectRef.current ?? node.getBoundingClientRect()
+    const viewNow = viewRef.current
+    const scale = viewNow.scale > 0 ? viewNow.scale : 1
+    const x = (event.clientX - rect.left - viewNow.x) / scale
+    const y = (event.clientY - rect.top - viewNow.y) / scale
+    placeGhost(event.clientX, event.clientY)
+
+    // Hit-test the committed layout, never the moving preview. The dragged
+    // subtree stays forbidden; hovering a descendant only shows the invalid cue.
+    const forbidden = active.forbidden ?? new Set<string>()
+    const previousOver = active.over
+    const previousZone = active.zone
+    const margin = DRAG_ZONE_HYSTERESIS_PX / scale
     let over: string | null = null
-    let edge: Drag['edge'] = null
+    let zone: DropZone | null = null
+    let invalid = false
     for (const entry of layout.visible) {
-      if (forbidden.has(entry.node.id)) continue
-      const width = entry.width
-      const height = entry.height
-      if (x >= entry.x && x <= entry.x + width && y >= entry.y && y <= entry.y + height) {
-        over = entry.node.id
-        const relative = (y - entry.y) / height
-        // The outer thirds reorder; the middle makes the node a parent.
-        edge = relative < 0.28 ? 'top' : relative > 0.72 ? 'bottom' : 'center'
+      if (x < entry.x || x > entry.x + entry.width || y < entry.y || y > entry.y + entry.height) continue
+      if (entry.node.id === active.id) continue
+      if (forbidden.has(entry.node.id)) {
+        invalid = true
         break
       }
+      over = entry.node.id
+      zone = zoneAt(entry, y, {
+        root: entry.node.parentId === null,
+        previous: previousOver === over ? previousZone : null,
+        margin,
+      })
+      break
     }
-    setDragState({ id: active.id, x, y, over, edge })
-  }, [layout, setDragState, state, view])
+
+    let intent: DropIntent | null = null
+    let plan: DropPlan | null = null
+    if (over !== null && zone !== null && !invalid) {
+      intent = intentAt(zone, over)
+      plan = planDrop(base, active.id, intent)
+    }
+    active.over = over
+    active.zone = zone
+    active.invalid = invalid
+    active.intent = intent
+    active.plan = plan
+
+    const nextKey = plan !== null
+      ? `plan:${plan.key}:${over ?? ''}:${zone ?? ''}`
+      : invalid
+        ? 'invalid'
+        : over === null
+          ? ''
+          : `noop:${over}:${zone ?? ''}`
+    if (nextKey !== active.reactKey) {
+      active.reactKey = nextKey
+      setDragView({ id: active.id, plan, targetId: over, zone, invalid })
+    }
+  }, [layout, placeGhost])
 
   /** Finish a drag. */
-  const endDrag = useCallback((): void => {
+  const endDrag = useCallback((releaseClientX?: number, releaseClientY?: number): void => {
     const active = dragRef.current
     if (active === null) return
-    // Clear synchronously before committing: pointerup reaches the viewport's
-    // React handler and the window listener below in the same event dispatch.
-    // Both used to commit, recording a drag as two undo history entries.
-    dragRef.current = null
-    setDrag(null)
-    if (state === null) return
-    const { id, over, edge } = active
-    if (over === null || over === id) return
-
-    if (edge === 'center') {
-      // Make `over` the parent, appending at the end of its children.
-      let next = moveNode(state, id, over)
-      if (next !== state) {
-        // A collapsed destination would swallow the node the user just dragged;
-        // open it in the same gesture, as adding a child already does.
-        if (state.nodes.find((entry) => entry.id === over)?.collapsed === true) {
-          next = toggleCollapsed(next, over)
-        }
-        withAnchor(over, () => { editor.commit(next) })
-      }
+    if (!active.active) {
+      clearDragView(false)
       return
     }
-
-    // Dropping on an edge reorders among the target's siblings, which also
-    // re-parents when the target sits under a different parent.
-    const target = state.nodes.find((entry) => entry.id === over)
-    if (target === undefined || target.parentId === null) return
-    const siblings = childrenOf(state.nodes, target.parentId)
-    const index = siblings.findIndex((entry) => entry.id === over)
-    const before = edge === 'top' ? over : siblings[index + 1]?.id
-    const next = moveNode(state, id, target.parentId, before)
-    if (next !== state) {
-      withAnchor(target.parentId, () => { editor.commit(next) })
+    // A release outside the viewport cancels instead of committing the last
+    // hovered target. jsdom reports a 0x0 viewport, so only apply this when
+    // the browser gave us real viewport geometry.
+    const rect = viewportRectRef.current
+    if (
+      releaseClientX !== undefined
+      && releaseClientY !== undefined
+      && rect !== null
+      && rect.width > 0
+      && rect.height > 0
+      && (
+        releaseClientX < rect.left
+        || releaseClientX > rect.right
+        || releaseClientY < rect.top
+        || releaseClientY > rect.bottom
+      )
+    ) {
+      clearDragView(true)
+      focusViewport()
+      return
     }
-  }, [editor, state, withAnchor])
+    const base = stateRef.current
+    let next: MapState | null = null
+    if (base !== null && active.over !== null && active.zone !== null && !active.invalid) {
+      const fresh = planDrop(base, active.id, intentAt(active.zone, active.over))
+      if (fresh !== null && fresh.previewState !== base) next = fresh.previewState
+    }
+    // Commit and clearing happen in one event: the committed layout becomes
+    // the previewed layout and offsets reset without a transition or jump.
+    clearDragView(next === null)
+    if (next !== null) {
+      stateRef.current = next
+      editor.commit(next)
+    }
+    focusViewport()
+  }, [clearDragView, editor, focusViewport])
 
   const cancelDrag = useCallback((): void => {
     if (dragRef.current === null) return
-    setDragState(null)
-  }, [setDragState])
+    clearDragView(dragRef.current.active)
+    focusViewport()
+  }, [clearDragView, focusViewport])
 
   // Escape cancels a drag; releasing outside the viewport ends it. The pointer
   // capture usually delivers pointerup to the viewport, but this window-level
   // fallback covers releases outside the canvas; endDrag is guarded by dragRef
   // so the two delivery paths cannot commit twice.
   useEffect(() => {
-    if (drag === null) return
-    const onUp = (): void => endDrag()
+    if (dragView === null) return
+    const onUp = (event: PointerEvent): void => {
+      if (dragRef.current !== null) endDrag(event.clientX, event.clientY)
+    }
+    const onCancel = (): void => {
+      if (dragRef.current !== null) cancelDrag()
+    }
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || dragRef.current === null) return
       event.preventDefault()
       cancelDrag()
     }
     window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onUp)
+    window.addEventListener('pointercancel', onCancel)
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onUp)
+      window.removeEventListener('pointercancel', onCancel)
       window.removeEventListener('keydown', onKey)
     }
-  }, [cancelDrag, drag, endDrag])
+  }, [cancelDrag, dragView, endDrag])
+
+  // The ghost mounts just after activation, so position it from the latest
+  // pointer coordinates as soon as its ref exists. Later moves update it
+  // directly without going through React.
+  useLayoutEffect(() => {
+    const active = dragRef.current
+    const ghost = ghostRef.current
+    const rect = viewportRectRef.current
+    if (dragView === null || active === null || !active.active || ghost === null || rect === null) return
+    const x = active.lastClientX - rect.left - active.grabScreenX
+    const y = active.lastClientY - rect.top - active.grabScreenY
+    ghost.style.transform = `translate3d(${String(x)}px, ${String(y)}px, 0)`
+  }, [dragView])
+
+  // Switching maps invalidates the session's layout snapshot; discard it.
+  useEffect(() => {
+    if (dragRef.current !== null) clearDragView(false)
+  }, [clearDragView, state?.id])
 
   const matches = useMemo(() => {
     if (state === null || query.trim() === '') return []
@@ -1592,24 +1871,104 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const toolbarVisible = editingTitle
     && selectedNode !== null
     && toolbarAnchor !== null
-    && drag === null
+    && dragView === null
     && menu === null
     && !helpOpen
     && resize === null
-  const dropLine = useMemo(() => {
-    if (drag === null || drag.over === null || drag.edge === null || drag.edge === 'center' || layout === null) return null
-    const target = layout.byId.get(drag.over)
-    if (target === undefined) return null
+
+  const dragPlan = dragView?.plan ?? null
+  const previewLayout = useMemo(() => {
+    if (dragPlan === null) return null
+    return layoutTree(dragPlan.previewState.nodes, activeMeasurements)
+  }, [activeMeasurements, dragPlan])
+  const drawLayout = previewLayout ?? layout
+  const draggedEntry = dragView !== null && layout !== null ? layout.byId.get(dragView.id) : undefined
+  const draggedNode = dragView !== null && state !== null
+    ? state.nodes.find((node) => node.id === dragView.id)
+    : undefined
+  const dragSubtreeCount = dragView !== null && state !== null
+    ? descendantsOf(state.nodes, dragView.id).length
+    : 0
+  const dragLabel = useMemo(() => {
+    if (dragPlan === null || state === null || drawLayout === null) return null
+    const target = state.nodes.find((node) => node.id === dragPlan.targetId)
+    const entry = drawLayout.byId.get(dragPlan.targetId)
+    if (target === undefined || entry === undefined || entry.hidden) return null
+    const title = target.title === ''
+      ? (target.parentId === null ? t('canvas.rootPlaceholder') : t('canvas.emptyNode'))
+      : target.title
+    const key = dragPlan.intent.kind === 'child'
+      ? 'canvas.drag.child'
+      : dragPlan.intent.kind === 'before'
+        ? 'canvas.drag.before'
+        : 'canvas.drag.after'
     return {
-      x: target.x,
-      y: drag.edge === 'top' ? target.y - 6 : target.y + target.height + 4,
-      width: target.width,
+      text: format(t(key), { title }),
+      left: (entry.x + entry.width / 2) * view.scale + view.x,
+      top: entry.y * view.scale + view.y - 8,
     }
-  }, [drag, layout])
-  const visibleNodeIds = useMemo(
-    () => new Set((layout?.visible ?? []).map((entry) => entry.node.id)),
-    [layout],
-  )
+  }, [dragPlan, drawLayout, state, t, view.scale, view.x, view.y])
+
+  const nodeViews: NodeView[] = []
+  if (state !== null && layout !== null) {
+    if (dragView === null) {
+      for (const entry of layout.visible) {
+        nodeViews.push({
+          key: entry.node.id,
+          entry,
+          baseEntry: entry,
+          dragRole: null,
+          dropState: null,
+          entering: false,
+          selected: selected === entry.node.id,
+        })
+      }
+    } else if (previewLayout === null) {
+      for (const entry of layout.visible) {
+        nodeViews.push({
+          key: entry.node.id,
+          entry,
+          baseEntry: entry,
+          dragRole: entry.node.id === dragView.id ? 'source' : null,
+          dropState: null,
+          entering: false,
+          selected: entry.node.id !== dragView.id && selected === entry.node.id,
+        })
+      }
+    } else {
+      // Keep the dragged node's original DOM element mounted at its source slot
+      // (pointer capture lives there); the landing slot below stands in for it.
+      const sourceEntry = layout.byId.get(dragView.id)
+      if (sourceEntry !== undefined) {
+        nodeViews.push({
+          key: dragView.id,
+          entry: sourceEntry,
+          baseEntry: sourceEntry,
+          dragRole: 'source',
+          dropState: null,
+          entering: false,
+          selected: false,
+        })
+      }
+      for (const entry of previewLayout.visible) {
+        if (entry.node.id === dragView.id) continue
+        const committed = layout.byId.get(entry.node.id)
+        const baseEntry = committed !== undefined && !committed.hidden ? committed : null
+        nodeViews.push({
+          key: entry.node.id,
+          entry,
+          baseEntry,
+          dragRole: null,
+          dropState: dragPlan !== null && dragPlan.targetId === entry.node.id ? dragPlan.intent.kind : null,
+          entering: baseEntry === null,
+          selected: selected === entry.node.id,
+        })
+      }
+    }
+  }
+  const landingEntry = dragView !== null && dragPlan !== null && previewLayout !== null
+    ? previewLayout.byId.get(dragView.id)
+    : undefined
 
   return (
     <div className="mm-canvas mm-root" ref={canvasRoot}>
@@ -1783,9 +2142,11 @@ export function Canvas(props: CanvasProps): JSX.Element {
         tabIndex={0}
         role="application"
         aria-label={t('library.title')}
+        data-dragging={dragView !== null ? 'true' : undefined}
+        data-drag-motion={dragMotion ? 'true' : undefined}
         onPointerDown={onPointerDown}
         onPointerMove={(event) => { onPointerMove(event); trackDrag(event) }}
-        onPointerUp={(event) => { onPointerUp(event); endDrag() }}
+        onPointerUp={(event) => { onPointerUp(event); endDrag(event.clientX, event.clientY) }}
         onPointerCancel={onPointerCancel}
         onLostPointerCapture={onLostPointerCapture}
       >
@@ -1803,11 +2164,16 @@ export function Canvas(props: CanvasProps): JSX.Element {
           <div className="mm-viewport__state">{t('canvas.missing')}</div>
         ) : (
           <div className="mm-viewport__world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
-            <svg className="mm-edges" width={layout.width + 200} height={layout.height + 200}>
-              {layout.visible.map((entry) => {
+            <svg
+              className="mm-edges"
+              width={(drawLayout ?? layout).width + 200}
+              height={(drawLayout ?? layout).height + 200}
+            >
+              {(drawLayout ?? layout).visible.map((entry) => {
+                const diagram = drawLayout ?? layout
                 const parentId = entry.node.parentId
                 if (parentId === null) return null
-                const parent = layout.byId.get(parentId)
+                const parent = diagram.byId.get(parentId)
                 if (parent === undefined || parent.hidden) return null
                 const x1 = parent.x + parent.width
                 const y1 = parent.y + parent.height / 2
@@ -1816,25 +2182,34 @@ export function Canvas(props: CanvasProps): JSX.Element {
                 const mid = (x1 + x2) / 2
                 const selectedEdge = selected !== null && (entry.node.id === selected || parentId === selected)
                 const accent = branchAccentOf(state, entry.node.id)
+                const dragEdge = dragView !== null && dragPlan !== null
+                  && (entry.node.id === dragView.id || parentId === dragView.id)
+                const classes = ['mm-edge', selectedEdge ? 'mm-edge--to-selected' : null, dragEdge ? 'mm-edge--drag' : null]
+                  .filter((value): value is string => value !== null)
+                  .join(' ')
                 return (
                   <path
                     key={`${parentId}-${entry.node.id}`}
-                    className={selectedEdge ? 'mm-edge mm-edge--to-selected' : 'mm-edge'}
+                    className={classes}
                     style={accent === null ? undefined : ({ '--mm-edge-accent': accent } as React.CSSProperties)}
                     d={`M${String(x1)} ${String(y1)} C${String(mid)} ${String(y1)}, ${String(mid)} ${String(y2)}, ${String(x2)} ${String(y2)}`}
                   />
                 )
               })}
             </svg>
-            {layout.visible.map((entry) => (
+            {nodeViews.map((nodeView) => {
+              const entry = nodeView.entry
+              return (
               <NodeBox
-                key={entry.node.id}
+                key={nodeView.key}
                 entry={entry}
+                baseEntry={nodeView.baseEntry}
+                dragRole={nodeView.dragRole}
+                dropState={nodeView.dropState}
+                entering={nodeView.entering}
                 t={t}
-                selected={selected === entry.node.id}
-                editing={editing !== null && editing.id === entry.node.id ? editing : null}
-                dragging={drag?.id === entry.node.id}
-                dropTarget={drag?.over === entry.node.id && drag.edge === 'center'}
+                selected={nodeView.selected}
+                editing={nodeView.dragRole === null && editing !== null && editing.id === entry.node.id ? editing : null}
                 accent={accentOf(state, entry)}
                 hasChildren={entry.hasChildren}
                 sourceReachable={props.revealSource !== undefined}
@@ -1865,15 +2240,81 @@ export function Canvas(props: CanvasProps): JSX.Element {
                 scale={view.scale}
                 onMeasure={reportMeasure}
               />
-            ))}
-            {dropLine === null ? null : (
+              )
+            })}
+            {landingEntry !== undefined && draggedNode !== undefined ? (
               <div
-                className="mm-drop-line"
-                style={{ left: dropLine.x, top: dropLine.y, width: dropLine.width }}
-              />
-            )}
+                key={`landing:${draggedNode.id}`}
+                className="mm-node mm-drag-slot"
+                data-depth={Math.min(landingEntry.depth, 5)}
+                data-fill={draggedNode.style?.fillColor}
+                style={{
+                  left: landingEntry.x,
+                  top: landingEntry.y,
+                  width: landingEntry.width,
+                  minHeight: landingEntry.height,
+                }}
+                aria-hidden="true"
+              >
+                <NodeSurface
+                  node={draggedNode}
+                  depth={landingEntry.depth}
+                  hasChildren={landingEntry.hasChildren}
+                  hiddenCount={landingEntry.hiddenCount}
+                  t={t}
+                  sourceReachable={props.revealSource !== undefined}
+                  accent={accentOf(state, landingEntry)}
+                  inert
+                />
+              </div>
+            ) : null}
           </div>
         )}
+
+        {dragLabel === null ? null : (
+          <div
+            className="mm-drag-label"
+            style={{ left: dragLabel.left, top: dragLabel.top }}
+            aria-hidden="true"
+          >
+            {dragLabel.text}
+          </div>
+        )}
+
+        {dragView !== null && draggedNode !== undefined && draggedEntry !== undefined ? (
+          <div
+            className="mm-drag-ghost"
+            ref={ghostRef}
+            aria-hidden="true"
+            style={{
+              width: draggedEntry.width * view.scale,
+              height: draggedEntry.height * view.scale,
+            }}
+          >
+            <div
+              className="mm-node mm-drag-ghost__card"
+              data-depth={Math.min(draggedEntry.depth, 5)}
+              data-fill={draggedNode.style?.fillColor}
+            >
+              <NodeSurface
+                node={draggedNode}
+                depth={draggedEntry.depth}
+                hasChildren={draggedEntry.hasChildren}
+                hiddenCount={draggedEntry.hiddenCount}
+                t={t}
+                sourceReachable={props.revealSource !== undefined}
+                accent={state === null ? null : accentOf(state, draggedEntry)}
+                inert
+              />
+            </div>
+            {dragSubtreeCount > 0 ? (
+              <span className="mm-drag-ghost__count">+{String(dragSubtreeCount)}</span>
+            ) : null}
+            {dragView.invalid ? (
+              <span className="mm-drag-ghost__invalid">{t('canvas.drag.invalid')}</span>
+            ) : null}
+          </div>
+        ) : null}
 
         {toolbarVisible && selectedNode !== null && toolbarAnchor !== null ? (
           <NodeToolbar
@@ -1901,6 +2342,19 @@ export function Canvas(props: CanvasProps): JSX.Element {
             onClose={() => { setDrawer(false); focusViewport() }}
           />
         ) : null}
+
+        {tidy === null ? null : (
+          <TidyMeasureStage
+            key={tidy.jobId}
+            state={tidy.state}
+            t={t}
+            onResult={finishTidy}
+            {...(props.measureTidy === undefined ? {} : { measure: props.measureTidy })}
+          />
+        )}
+        {tidyNotice === '' ? null : (
+          <div className="mm-toast" role="status" aria-live="polite">{tidyNotice}</div>
+        )}
       </div>
 
       <div className="mm-canvas__foot">
@@ -1994,6 +2448,18 @@ export function Canvas(props: CanvasProps): JSX.Element {
             >
               <ZoomGlyph plus />
             </button>
+            <button
+              type="button"
+              className="mm-dock__btn mm-dock__btn--tidy"
+              onClick={startTidy}
+              disabled={state === null || editor.loading || tidy !== null || dragView !== null || resize !== null}
+              aria-busy={tidy !== null}
+              aria-label={t('canvas.tidy')}
+              title={t('canvas.tidy.hint')}
+            >
+              <TidyGlyph size={15} />
+              <span>{tidy !== null ? t('canvas.tidy.running') : t('canvas.tidy')}</span>
+            </button>
             <button type="button" className="mm-dock__btn mm-dock__btn--fit" onClick={() => { fit(); focusViewport() }} title={t('canvas.fit')}>
               <FitGlyph size={15} />
               <span>{t('canvas.fit')}</span>
@@ -2011,20 +2477,11 @@ export function Canvas(props: CanvasProps): JSX.Element {
             state,
             id: selected,
             rootId,
-            visibleIds: visibleNodeIds,
             t,
             onAddChild: () => addChildTo(selected),
             onAddSibling: () => addSiblingTo(selected),
             onRename: () => startEditingTitle(selected),
             onToggle: () => toggleCollapsedNode(selected),
-            onMoveTo: (parentId) => {
-              let next = moveNode(state, selected, parentId)
-              if (next !== state && state.nodes.find((entry) => entry.id === parentId)?.collapsed === true) {
-                next = toggleCollapsed(next, parentId)
-              }
-              if (next !== state) withAnchor(parentId, () => { editor.commit(next) })
-              focusViewport()
-            },
             onCopy: () => { void copyBranch(); focusViewport() },
             onDelete: deleteSelected,
           })}
@@ -2056,17 +2513,15 @@ function nodeMenuItems(options: {
   readonly state: MapState
   readonly id: string
   readonly rootId: string | null
-  readonly visibleIds: ReadonlySet<string>
   readonly t: Translate
   readonly onAddChild: () => void
   readonly onAddSibling: () => void
   readonly onRename: () => void
   readonly onToggle: () => void
-  readonly onMoveTo: (parentId: string) => void
   readonly onCopy: () => void
   readonly onDelete: () => void
 }): MenuItem[] {
-  const { state, id, rootId, visibleIds, t, onAddChild, onAddSibling, onRename, onToggle, onMoveTo, onCopy, onDelete } = options
+  const { state, id, rootId, t, onAddChild, onAddSibling, onRename, onToggle, onCopy, onDelete } = options
   const node = state.nodes.find((entry) => entry.id === id)
   const items: MenuItem[] = [
     { label: t('canvas.child'), hint: 'Tab', onSelect: onAddChild },
@@ -2081,20 +2536,6 @@ function nodeMenuItems(options: {
       onSelect: onToggle,
     })
   }
-  // "Move to…" is the menu alternative to dragging, which the requirement asks
-  // for. Every node outside the moved node's own subtree is a legal target, and
-  // the entries are ordered root-first so the list reads like the map.
-  const forbidden = new Set([id, ...descendantsOf(state.nodes, id).map((entry) => entry.id)])
-  // Only visible destinations are offered: moving under a collapsed branch
-  // would hide the node the user just chose and look like it disappeared.
-  const targets = state.nodes.filter((candidate) => !forbidden.has(candidate.id) && visibleIds.has(candidate.id))
-  targets.forEach((candidate, index) => {
-    items.push({
-      label: `${t('canvas.moveTo')} ${candidate.title === '' ? t('canvas.emptyNode') : candidate.title}`,
-      separated: index === 0,
-      onSelect: () => onMoveTo(candidate.id),
-    })
-  })
   if (id !== rootId) {
     items.push({ label: t('canvas.delete'), hint: 'Delete', danger: true, separated: true, onSelect: onDelete })
   }
@@ -2104,11 +2545,14 @@ function nodeMenuItems(options: {
 /** One node box. */
 function NodeBox(props: {
   readonly entry: LayoutNode
+  /** Committed position to anchor the DOM; the preview difference is a transform. */
+  readonly baseEntry: LayoutNode | null
   readonly t: Translate
   readonly selected: boolean
   readonly editing: Editing | null
-  readonly dragging: boolean
-  readonly dropTarget: boolean
+  readonly dragRole: 'source' | null
+  readonly dropState: 'child' | 'before' | 'after' | null
+  readonly entering: boolean
   readonly accent: string | null
   /** Whether this node has children, so the collapse control can be drawn. */
   readonly hasChildren: boolean
@@ -2183,17 +2627,7 @@ function NodeBox(props: {
 
   const editingTitle = props.editing?.kind === 'title'
   const style = node.style
-  const deco = [style?.underline === true ? 'underline' : null, style?.strike === true ? 'line-through' : null]
-    .filter((value): value is string => value !== null)
-    .join(' ')
-  const textStyle: React.CSSProperties = {
-    fontWeight: style?.bold === true ? 700 : undefined,
-    fontStyle: style?.italic === true ? 'italic' : undefined,
-    textDecorationLine: deco === '' ? undefined : deco as React.CSSProperties['textDecorationLine'],
-    fontSize: style?.fontSize === 'sm' ? '0.88em' : style?.fontSize === 'lg' ? '1.18em' : undefined,
-    textAlign: style?.align ?? 'left',
-    color: style?.textColor === undefined ? undefined : `var(--mm-node-text-${style.textColor})`,
-  }
+  const textStyle = nodeTitleStyle(style)
 
   // Auto width uses CSS intrinsic sizing; while editing, freeze the measured
   // width so a textarea's intrinsic width cannot feed back into max-content.
@@ -2203,6 +2637,59 @@ function NodeBox(props: {
     ? { width: 'max-content', maxWidth: STYLE_LIMITS.autoWidthMax, minWidth: STYLE_LIMITS.widthMin }
     : { width, minWidth: 0 }
   const minHeight = props.preview !== null ? props.preview.minHeight : style?.minHeight
+  const base = props.baseEntry
+  const baseX = base === null ? entry.x : base.x
+  const baseY = base === null ? entry.y : base.y
+  const deltaX = entry.x - baseX
+  const deltaY = entry.y - baseY
+  const previewTransform = deltaX === 0 && deltaY === 0
+    ? undefined
+    : `translate3d(${String(deltaX)}px, ${String(deltaY)}px, 0)`
+  const titleEditor = (
+    <textarea
+      ref={input}
+      rows={1}
+      className="mm-node__input"
+      style={textStyle}
+      value={props.editing?.value ?? ''}
+      onChange={(event) => props.onEditChange(event.target.value)}
+      onBlur={(event) => {
+        // Keyboard focus entering the toolbar (F6) must not commit and
+        // unmount the very controls the user just moved to.
+        const next = event.relatedTarget
+        if (next instanceof Element && next.closest('.mm-node-toolbar, .mm-node-popover') !== null) return
+        props.onEditCommit(false, node.id)
+      }}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return
+        if (event.key === 'Enter') {
+          // Key repeat from the Enter that created this field must not
+          // immediately confirm the still-empty title.
+          if (event.repeat) return
+          event.preventDefault()
+          event.stopPropagation()
+          props.onEditCommit(true, node.id)
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          props.onEditCancel()
+        }
+        if (event.key === 'Tab') {
+          event.stopPropagation()
+          // Modified Tab keeps browser focus navigation; plain Tab
+          // confirms the title and creates the child, the mind-map flow.
+          if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
+          event.preventDefault()
+          if (event.repeat) return
+          props.onEditTab()
+        }
+      }}
+      maxLength={LIMITS.title}
+      aria-label={t('canvas.rename')}
+      placeholder={t('canvas.emptyNode')}
+    />
+  )
 
   return (
     <div
@@ -2212,11 +2699,13 @@ function NodeBox(props: {
       data-depth={Math.min(entry.depth, 5)}
       data-fill={style?.fillColor}
       data-selected={props.selected}
-      data-droptarget={props.dropTarget}
+      data-drag-role={props.dragRole ?? undefined}
+      data-drop-state={props.dropState ?? undefined}
+      data-dragging-enter={props.entering ? 'true' : undefined}
       style={{
-        left: entry.x,
-        top: entry.y,
-        opacity: props.dragging ? 0.45 : 1,
+        left: baseX,
+        top: baseY,
+        transform: previewTransform,
         ...widthStyle,
         minHeight,
       }}
@@ -2230,110 +2719,28 @@ function NodeBox(props: {
       onClick={(event) => { event.stopPropagation(); props.onSelect() }}
       onDoubleClick={(event) => {
         event.stopPropagation()
+        if (props.dragRole !== null) return
         if ((event.target as HTMLElement).closest('input, textarea, button') !== null) return
         props.onEditTitle()
       }}
       onContextMenu={(event) => {
+        if (props.dragRole !== null) return
         // Inside a title field the native cut/copy/paste menu is the useful one.
         if ((event.target as HTMLElement).closest('input, textarea') !== null) return
         props.onContextMenu(event)
       }}
     >
-      <div className="mm-node__content">
-        {props.accent === null ? null : <span className="mm-node__accent" style={{ background: props.accent }} aria-hidden="true" />}
-        <span className="mm-node__text" style={{ flex: '1 1 auto' }}>
-          {editingTitle ? (
-            <textarea
-              ref={input}
-              rows={1}
-              className="mm-node__input"
-              style={textStyle}
-              value={props.editing?.value ?? ''}
-              onChange={(event) => props.onEditChange(event.target.value)}
-              onBlur={(event) => {
-                // Keyboard focus entering the toolbar (F6) must not commit and
-                // unmount the very controls the user just moved to.
-                const next = event.relatedTarget
-                if (next instanceof Element && next.closest('.mm-node-toolbar, .mm-node-popover') !== null) return
-                props.onEditCommit(false, node.id)
-              }}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing || event.keyCode === 229) return
-                if (event.key === 'Enter') {
-                  // Key repeat from the Enter that created this field must not
-                  // immediately confirm the still-empty title.
-                  if (event.repeat) return
-                  event.preventDefault()
-                  event.stopPropagation()
-                  props.onEditCommit(true, node.id)
-                }
-                if (event.key === 'Escape') {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  props.onEditCancel()
-                }
-                if (event.key === 'Tab') {
-                  event.stopPropagation()
-                  // Modified Tab keeps browser focus navigation; plain Tab
-                  // confirms the title and creates the child, the mind-map flow.
-                  if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
-                  event.preventDefault()
-                  if (event.repeat) return
-                  props.onEditTab()
-                }
-              }}
-              maxLength={LIMITS.title}
-              aria-label={t('canvas.rename')}
-              placeholder={t('canvas.emptyNode')}
-            />
-          ) : (
-            <span className="mm-node__title" style={textStyle}>
-              {node.title === '' ? (entry.depth === 0 ? t('canvas.rootPlaceholder') : t('canvas.emptyNode')) : node.title}
-            </span>
-          )}
-        </span>
-        <span className="mm-node__badges">
-          {node.note !== '' ? (
-            <span className="mm-node__noteMark" title={t('canvas.noteMark')} aria-label={t('canvas.noteMark')} role="img">
-              <NoteGlyph size={13} />
-            </span>
-          ) : null}
-          {node.source === null ? null : (
-            <span
-              className={props.sourceReachable ? 'mm-node__source' : 'mm-node__source mm-node__source--unavailable'}
-              title={t('canvas.source')}
-            >
-              {t('canvas.source')}
-            </span>
-          )}
-          {entry.hiddenCount > 0 ? (
-            <button
-              type="button"
-              className="mm-node__fold"
-              title={`${t('canvas.expand')} · Space`}
-              aria-label={t('canvas.expand')}
-              aria-keyshortcuts={KEYSHORTCUTS.collapse}
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => { event.stopPropagation(); props.onToggle() }}
-            >
-              <ChevronGlyph open={false} />
-              {String(entry.hiddenCount)}
-            </button>
-          ) : props.hasChildren ? (
-            <button
-              type="button"
-              className="mm-node__fold"
-              title={`${t('canvas.collapse')} · Space`}
-              aria-label={t('canvas.collapse')}
-              aria-keyshortcuts={KEYSHORTCUTS.collapse}
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => { event.stopPropagation(); props.onToggle() }}
-            >
-              <ChevronGlyph open />
-            </button>
-          ) : null}
-        </span>
-      </div>
+      <NodeSurface
+        node={node}
+        depth={entry.depth}
+        hasChildren={props.hasChildren}
+        hiddenCount={entry.hiddenCount}
+        t={t}
+        sourceReachable={props.sourceReachable}
+        accent={props.accent}
+        onToggle={props.onToggle}
+        {...(editingTitle ? { title: titleEditor } : {})}
+      />
       {props.selected && !editingTitle ? (
         <>
           <button

@@ -240,6 +240,18 @@ export function FitGlyph({ size = 16 }: GlyphProps): JSX.Element {
   )
 }
 
+/** Equal blocks on a grid, for "tidy map". */
+export function TidyGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="2.2" y="2.2" width="4.7" height="4.7" rx="1.1" stroke="currentColor" strokeWidth="1.25" />
+      <rect x="9.1" y="2.2" width="4.7" height="4.7" rx="1.1" stroke="currentColor" strokeWidth="1.25" />
+      <rect x="2.2" y="9.1" width="4.7" height="4.7" rx="1.1" stroke="currentColor" strokeWidth="1.25" />
+      <rect x="9.1" y="9.1" width="4.7" height="4.7" rx="1.1" stroke="currentColor" strokeWidth="1.25" />
+    </svg>
+  )
+}
+
 /** An outlined warning triangle, for error states. */
 export function WarningGlyph({ size = 16 }: GlyphProps): JSX.Element {
   return (

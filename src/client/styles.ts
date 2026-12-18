@@ -693,10 +693,15 @@ export const STYLES = `
   transition: stroke 150ms ease;
 }
 .mm-edge--to-selected { stroke: var(--mm-focus); stroke-width: 2.1; }
+.mm-edge--drag { stroke: var(--mm-focus); stroke-width: 2.1; stroke-dasharray: 6 5; }
+.mm-viewport[data-drag-motion="true"] .mm-edge {
+  transition: d 170ms cubic-bezier(0.2, 0.8, 0.2, 1), stroke 150ms ease;
+}
 
 .mm-node {
   position: absolute;
-  display: block;
+  display: flex;
+  align-items: center;
   --mm-node-bg: var(--dsw-alias-bg-layer-1);
   --mm-node-fg: var(--dsw-alias-label-primary);
   --mm-node-fg-muted: var(--dsw-alias-label-secondary);
@@ -722,10 +727,13 @@ export const STYLES = `
   border-color: var(--mm-focus);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--mm-focus) 20%, transparent), 0 8px 22px -10px color-mix(in srgb, #000 24%, transparent);
 }
-.mm-node[data-droptarget="true"] {
+.mm-node[data-drop-state] {
   border-color: var(--mm-focus);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mm-focus) 22%, transparent), 0 8px 22px -10px color-mix(in srgb, #000 24%, transparent);
+}
+.mm-node[data-drop-state="before"],
+.mm-node[data-drop-state="after"] {
   border-style: dashed;
-  background: color-mix(in srgb, var(--mm-focus) 7%, var(--dsw-alias-bg-layer-1));
 }
 .mm-node[data-depth="0"] {
   font-size: 19px;
@@ -835,7 +843,7 @@ export const STYLES = `
   color: var(--mm-node-fg);
   border-color: var(--mm-node-border);
 }
-.mm-node__content { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mm-node__content { flex: 1 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .mm-node__accent { flex: none; align-self: stretch; width: 3px; border-radius: 999px; }
 .mm-node__text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .mm-node__title {
@@ -932,13 +940,157 @@ export const STYLES = `
   height: 16px;
   cursor: nwse-resize;
 }
-.mm-drop-line {
-  position: absolute;
-  height: 3px;
-  border-radius: 999px;
-  background: var(--mm-focus);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mm-focus) 18%, transparent);
+.mm-viewport[data-dragging="true"] { cursor: grabbing; }
+.mm-viewport[data-dragging="true"] .mm-viewport__world { user-select: none; }
+.mm-viewport[data-drag-motion="true"] .mm-viewport__world .mm-node {
+  transition: transform 170ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease, opacity 140ms ease;
+  will-change: transform;
+}
+.mm-node[data-drag-role="source"] {
+  opacity: 0.28;
+  border-style: dashed;
+  box-shadow: none;
+}
+.mm-node[data-dragging-enter="true"] { animation: mm-drag-enter 120ms ease; }
+@keyframes mm-drag-enter { from { opacity: 0; } to { opacity: 1; } }
+
+/* The destination slot occupies the dragged node's exact preview box. */
+.mm-node.mm-drag-slot {
+  z-index: 1;
+  padding: 9px 12px;
+  border: 1px dashed var(--mm-focus);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--mm-focus) 8%, var(--dsw-alias-bg-layer-1));
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--mm-focus) 11%, transparent);
   pointer-events: none;
+  transition: none;
+  animation: mm-drop-in 130ms ease;
+}
+.mm-node.mm-drag-slot .mm-node__content { opacity: 0.28; }
+.mm-node.mm-drag-slot .mm-node__accent { opacity: 0.8; }
+@keyframes mm-drop-in { from { opacity: 0; } to { opacity: 1; } }
+
+.mm-drag-label {
+  position: absolute;
+  z-index: 40;
+  max-width: calc(100% - 24px);
+  padding: 5px 9px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  box-shadow: 0 8px 20px -12px color-mix(in srgb, #000 34%, transparent), 0 2px 6px color-mix(in srgb, #000 8%, transparent);
+  font-size: 11.5px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  animation: mm-rise 120ms ease;
+}
+
+.mm-drag-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 36;
+  opacity: 0.82;
+  pointer-events: none;
+  will-change: transform;
+}
+.mm-drag-ghost .mm-node.mm-drag-ghost__card {
+  position: relative;
+  top: auto;
+  left: auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  box-shadow: 0 18px 38px -14px color-mix(in srgb, #000 42%, transparent), 0 6px 14px -6px color-mix(in srgb, #000 24%, transparent);
+  transform: scale(1.02);
+  transform-origin: center;
+  transition: none;
+  pointer-events: none;
+}
+.mm-drag-ghost__count {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  box-shadow: 0 2px 6px color-mix(in srgb, #000 24%, transparent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 22px;
+  text-align: center;
+  white-space: nowrap;
+}
+.mm-drag-ghost__invalid {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  padding: 5px 9px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, var(--dsw-alias-bg-layer-1));
+  color: var(--dsw-alias-state-error-primary);
+  box-shadow: 0 8px 20px -12px color-mix(in srgb, #000 30%, transparent);
+  font-size: 11.5px;
+  line-height: 16px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+/* Hidden whole-map measurement stage. It stays laid out (never display:none)
+   so real fonts, wrapping and badges produce the same boxes as the canvas. */
+.mm-tidy-stage {
+  position: absolute;
+  top: 0;
+  left: -100000px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 720px;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+.mm-tidy-stage .mm-node.mm-tidy-card {
+  position: relative;
+  left: auto;
+  top: auto;
+  width: max-content;
+  max-width: none;
+  min-width: 0;
+  min-height: 0;
+  opacity: 1;
+  box-shadow: none;
+  transition: none;
+}
+.mm-tidy-card--natural .mm-node__title { white-space: nowrap; }
+
+.mm-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  z-index: 30;
+  max-width: calc(100% - 32px);
+  padding: 8px 14px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  box-shadow: 0 10px 28px -14px color-mix(in srgb, #000 32%, transparent), 0 2px 6px color-mix(in srgb, #000 8%, transparent);
+  font-size: 12.5px;
+  line-height: 18px;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: mm-rise 140ms ease;
 }
 
 /* ---------- floating node toolbar ---------- */
