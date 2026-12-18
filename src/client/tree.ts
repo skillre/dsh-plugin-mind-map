@@ -7,7 +7,15 @@
  * an undo snapshot is taken.
  */
 
-import { LIMITS, newNodeId, type MindNode } from '../types.js'
+import {
+  LIMITS,
+  STYLE_LIMITS,
+  newNodeId,
+  normaliseNodeStyle,
+  normaliseNodeTitle,
+  type MindNode,
+  type NodeStyle,
+} from '../types.js'
 
 /** One map being edited: its identity plus its nodes. */
 export interface MapState {
@@ -35,6 +43,19 @@ export interface LayoutNode {
   readonly hidden: boolean
 }
 
+/** One measured node box, in world pixels. */
+export interface NodeMeasurement {
+  /** Outer border-box width. */
+  readonly width: number
+  /** Outer border-box height. */
+  readonly height: number
+  /** Natural content height before an explicit min-height is applied. */
+  readonly intrinsicHeight?: number
+}
+
+/** Measured sizes keyed by node id. Missing entries fall back to estimates. */
+export type NodeSizeMap = ReadonlyMap<string, NodeMeasurement>
+
 /** The whole laid-out tree. */
 export interface Layout {
   readonly nodes: readonly LayoutNode[]
@@ -59,12 +80,10 @@ export const METRICS = Object.freeze({
   boxHeight: 44,
   /** The root's box is taller because its title is set at 20px. */
   rootBoxHeight: 56,
-  /** Extra height a node with a note reserves for its second line. */
-  noteHeight: 18,
   /** Minimum box width. */
-  minWidth: 148,
-  /** Maximum box width; a longer title wraps inside it. */
-  maxWidth: 320,
+  minWidth: STYLE_LIMITS.widthMin,
+  /** Automatic width stops growing here; a longer title wraps inside it. */
+  maxWidth: STYLE_LIMITS.autoWidthMax,
   /** Padding inside a box, both sides. */
   padding: 14,
   /** Room a fold chevron takes inside the box. */
@@ -157,25 +176,41 @@ function measuredWidthOf(node: MindNode, hasChildren: boolean): number {
   return cells * fontPx * 0.62 + METRICS.padding * 2 + badge
 }
 
-function widthOf(node: MindNode, hasChildren: boolean): number {
-  const measured = measuredWidthOf(node, hasChildren)
-  return Math.max(METRICS.minWidth, Math.min(METRICS.maxWidth, measured))
+function usableMeasurement(size: NodeMeasurement | undefined): size is NodeMeasurement {
+  return size !== undefined
+    && Number.isFinite(size.width) && size.width > 0
+    && Number.isFinite(size.height) && size.height > 0
 }
 
 /**
- * Height of one box: the root is set larger, a title that overflows the max
- * width gets the second (line-clamped) line, and a note adds its extra line.
- *
- * Without the wrapped-title term a long title kept the one-line 44px box while
- * CSS wrapped it to two lines, so it spilled over the next sibling and the
- * drop hit-box was smaller than the visible node.
+ * Fallback width used only before the DOM has been measured (or in tests
+ * without a DOM). Real layout uses the measured width from `sizes`.
  */
-function heightOf(node: MindNode, hasChildren = false): number {
+function widthOf(node: MindNode, hasChildren: boolean, sizes?: NodeSizeMap): number {
+  const measured = sizes?.get(node.id)
+  if (usableMeasurement(measured)) return measured.width
+  if (node.style?.width !== undefined) return node.style.width
+  const natural = measuredWidthOf(node, hasChildren)
+  return Math.max(METRICS.minWidth, Math.min(METRICS.maxWidth, natural))
+}
+
+/**
+ * Fallback height used only before measurement. A visible node's real height
+ * comes from the DOM and has no line clamp; this estimate only prevents an
+ * obviously wrong first frame and is never written into the document.
+ */
+function heightOf(node: MindNode, hasChildren = false, sizes?: NodeSizeMap): number {
+  const measured = sizes?.get(node.id)
+  if (usableMeasurement(measured)) return measured.height
   const base = node.parentId === null ? METRICS.rootBoxHeight : METRICS.boxHeight
-  const fontPx = node.parentId === null ? 20 : 14
-  const wraps = measuredWidthOf(node, hasChildren) > METRICS.maxWidth
-  const wrappedLine = wraps ? Math.ceil(fontPx * 1.32) : 0
-  return base + wrappedLine + (node.note === '' ? 0 : METRICS.noteHeight)
+  const fontPx = node.parentId === null ? 19 : 14
+  const linePx = Math.ceil(fontPx * 1.32)
+  const width = widthOf(node, hasChildren, sizes)
+  const badge = (hasChildren ? METRICS.foldBadge : 0) + (node.source === null ? 0 : METRICS.sourceBadge)
+  const available = Math.max(24, width - METRICS.padding * 2 - badge)
+  const naturalText = Math.max(0, measuredWidthOf(node, hasChildren) - METRICS.padding * 2 - badge)
+  const lines = Math.max(1, Math.ceil(naturalText / available))
+  return base + Math.max(0, lines - 1) * linePx
 }
 
 /**
@@ -187,9 +222,11 @@ function heightOf(node: MindNode, hasChildren = false): number {
  * full implementation needs.
  *
  * @param nodes - the tree.
+ * @param sizes - measured outer boxes keyed by node id; absent entries fall
+ *   back to estimates (before first measurement or inside collapsed branches).
  * @returns positions plus the lookups the canvas needs for hit-testing.
  */
-export function layoutTree(nodes: readonly MindNode[]): Layout {
+export function layoutTree(nodes: readonly MindNode[], sizes?: NodeSizeMap): Layout {
   const root = rootOf(nodes)
   if (root === null) {
     return {
@@ -208,24 +245,47 @@ export function layoutTree(nodes: readonly MindNode[]): Layout {
   const childrenMap = new Map<string, string[]>()
   const parentMap = new Map<string, string | null>()
 
+  // Index children once so a live resize does not turn layout into repeated
+  // full-list scans. Siblings keep the same order as `childrenOf`.
+  const byParent = new Map<string, MindNode[]>()
+  for (const node of nodes) {
+    if (node.parentId === null) continue
+    const list = byParent.get(node.parentId)
+    if (list === undefined) byParent.set(node.parentId, [node])
+    else list.push(node)
+  }
+  for (const list of byParent.values()) list.sort((left, right) => left.order - right.order)
+  const kidsOf = (id: string): readonly MindNode[] => byParent.get(id) ?? []
+  const descendants = (id: string): MindNode[] => {
+    const result: MindNode[] = []
+    const walk = (parentId: string): void => {
+      for (const child of kidsOf(parentId)) {
+        result.push(child)
+        walk(child.id)
+      }
+    }
+    walk(id)
+    return result
+  }
+
   /** Height of the band a node's visible subtree needs. */
   const measure = (node: MindNode): number => {
-    const allKids = childrenOf(nodes, node.id)
+    const allKids = kidsOf(node.id)
     const hasChildren = allKids.length > 0
     const kids = node.collapsed ? [] : allKids
-    if (kids.length === 0) return heightOf(node, hasChildren)
+    if (kids.length === 0) return heightOf(node, hasChildren, sizes)
     const total = kids.reduce((sum, child) => sum + measure(child), 0) + METRICS.rowGap * (kids.length - 1)
-    return Math.max(heightOf(node, hasChildren), total)
+    return Math.max(heightOf(node, hasChildren, sizes), total)
   }
 
   const place = (node: MindNode, depth: number, top: number, left: number, hidden: boolean, parentId: string | null): void => {
-    const allKids = childrenOf(nodes, node.id)
+    const allKids = kidsOf(node.id)
     const hasChildren = allKids.length > 0
     const kids = node.collapsed ? [] : allKids
     const band = measure(node)
-    const hiddenCount = node.collapsed ? descendantsOf(nodes, node.id).length : 0
-    const width = widthOf(node, hasChildren)
-    const height = heightOf(node, hasChildren)
+    const hiddenCount = node.collapsed ? descendants(node.id).length : 0
+    const width = widthOf(node, hasChildren, sizes)
+    const height = heightOf(node, hasChildren, sizes)
     const entry: LayoutNode = {
       node,
       depth,
@@ -255,17 +315,17 @@ export function layoutTree(nodes: readonly MindNode[]): Layout {
     // node's own position, which is never drawn — revealing them re-runs this
     // layout and gives them their real coordinates.
     if (node.collapsed) {
-      for (const descendant of descendantsOf(nodes, node.id)) {
+      for (const descendant of descendants(node.id)) {
         if (byId.has(descendant.id)) continue
-        const descendantChildren = childrenOf(nodes, descendant.id)
+        const descendantChildren = kidsOf(descendant.id)
         const descendantHasChildren = descendantChildren.length > 0
         const placeholder: LayoutNode = {
           node: descendant,
           depth: depth + 1,
           x: left,
           y: entry.y,
-          width: widthOf(descendant, descendantHasChildren),
-          height: heightOf(descendant, descendantHasChildren),
+          width: widthOf(descendant, descendantHasChildren, sizes),
+          height: heightOf(descendant, descendantHasChildren, sizes),
           hasChildren: descendantHasChildren,
           hiddenCount: 0,
           hidden: true,
@@ -273,7 +333,7 @@ export function layoutTree(nodes: readonly MindNode[]): Layout {
         all.push(placeholder)
         byId.set(descendant.id, placeholder)
         parentMap.set(descendant.id, descendant.parentId)
-        childrenMap.set(descendant.id, childrenOf(nodes, descendant.id).map((child) => child.id))
+        childrenMap.set(descendant.id, descendantChildren.map((child) => child.id))
       }
     }
   }
@@ -299,13 +359,13 @@ export function layoutTree(nodes: readonly MindNode[]): Layout {
 }
 
 /** Width of one node's box, for the canvas to draw. */
-export function boxWidth(node: MindNode, hasChildren = false): number {
-  return widthOf(node, hasChildren)
+export function boxWidth(node: MindNode, hasChildren = false, sizes?: NodeSizeMap): number {
+  return widthOf(node, hasChildren, sizes)
 }
 
 /** Height of one node's box. */
-export function boxHeight(node: MindNode, hasChildren = false): number {
-  return heightOf(node, hasChildren)
+export function boxHeight(node: MindNode, hasChildren = false, sizes?: NodeSizeMap): number {
+  return heightOf(node, hasChildren, sizes)
 }
 
 /** A node that was just added, so the canvas can focus and edit it. */
@@ -321,7 +381,7 @@ export function addChild(state: MapState, parentId: string, title = ''): AddResu
   const siblings = childrenOf(state.nodes, parentId)
   const node: MindNode = {
     id: newNodeId(),
-    title,
+    title: normaliseNodeTitle(title),
     note: '',
     parentId,
     order: siblings.length,
@@ -347,7 +407,7 @@ export function addSibling(state: MapState, siblingId: string, title = ''): AddR
   const parentId = sibling.parentId
   const node: MindNode = {
     id: newNodeId(),
-    title,
+    title: normaliseNodeTitle(title),
     note: '',
     parentId,
     // The fractional order sorts it directly after its sibling; `renumber`
@@ -372,13 +432,118 @@ function renumber(nodes: readonly MindNode[], parentId: string): MindNode[] {
 
 /** Rename a node. */
 export function rename(state: MapState, id: string, title: string): MapState {
-  const clamped = title.slice(0, LIMITS.title)
+  const clamped = normaliseNodeTitle(title)
   const current = state.nodes.find((node) => node.id === id)
   if (current === undefined || current.title === clamped) return state
   return {
     ...state,
     nodes: state.nodes.map((node) => (node.id === id ? { ...node, title: clamped } : node)),
   }
+}
+
+/** Whether two normalised styles describe the same overrides. */
+function sameStyle(left: NodeStyle | undefined, right: NodeStyle | undefined): boolean {
+  if (left === right) return true
+  if (left === undefined || right === undefined) return false
+  return left.bold === right.bold
+    && left.italic === right.italic
+    && left.underline === right.underline
+    && left.strike === right.strike
+    && left.textColor === right.textColor
+    && left.fontSize === right.fontSize
+    && left.align === right.align
+    && left.fillColor === right.fillColor
+    && left.width === right.width
+    && left.minHeight === right.minHeight
+}
+
+/** Replace one node's style, removing the property entirely when it is empty. */
+function updateNodeStyle(
+  state: MapState,
+  id: string,
+  transform: (style: NodeStyle | undefined) => NodeStyle | undefined,
+): MapState {
+  const current = state.nodes.find((node) => node.id === id)
+  if (current === undefined) return state
+  const nextStyle = normaliseNodeStyle(transform(current.style))
+  if (sameStyle(current.style, nextStyle)) return state
+  const nextNodes = state.nodes.map((node) => {
+    if (node.id !== id) return node
+    const { style: _oldStyle, ...rest } = node
+    return nextStyle === undefined ? rest : { ...rest, style: nextStyle }
+  })
+  return { ...state, nodes: nextNodes }
+}
+
+/** Replace a node's whole style (normalised). Passing undefined clears it. */
+export function setNodeStyle(state: MapState, id: string, style: NodeStyle | undefined): MapState {
+  return updateNodeStyle(state, id, () => style)
+}
+
+/** Patch a subset of one node's style; undefined values remove fields. */
+export function patchNodeStyle(
+  state: MapState,
+  id: string,
+  patch: Partial<Record<keyof NodeStyle, unknown>>,
+): MapState {
+  return updateNodeStyle(state, id, (style) => ({ ...(style ?? {}), ...patch } as NodeStyle))
+}
+
+/** Toggle one whole-node text style flag. */
+export function toggleNodeStyle(
+  state: MapState,
+  id: string,
+  key: 'bold' | 'italic' | 'underline' | 'strike',
+): MapState {
+  return updateNodeStyle(state, id, (style) => {
+    const next: Record<string, unknown> = { ...(style ?? {}) }
+    if (next[key] === true) delete next[key]
+    else next[key] = true
+    return next as NodeStyle
+  })
+}
+
+/** Set or clear the fixed width of one node. */
+export function setNodeWidth(state: MapState, id: string, width: number | undefined): MapState {
+  return updateNodeStyle(state, id, (style) => {
+    const next: Record<string, unknown> = { ...(style ?? {}) }
+    if (width === undefined || !Number.isFinite(width)) delete next.width
+    else next.width = width
+    return next as NodeStyle
+  })
+}
+
+/** Set or clear the minimum height of one node. */
+export function setNodeMinHeight(state: MapState, id: string, minHeight: number | undefined): MapState {
+  return updateNodeStyle(state, id, (style) => {
+    const next: Record<string, unknown> = { ...(style ?? {}) }
+    if (minHeight === undefined || !Number.isFinite(minHeight) || minHeight <= 0) delete next.minHeight
+    else next.minHeight = minHeight
+    return next as NodeStyle
+  })
+}
+
+/** Clear text and colour styling while keeping the node's manual size. */
+export function resetNodeTextStyle(state: MapState, id: string): MapState {
+  return updateNodeStyle(state, id, (style) => {
+    if (style === undefined) return undefined
+    const next: Record<string, unknown> = { ...style }
+    for (const key of ['bold', 'italic', 'underline', 'strike', 'textColor', 'fontSize', 'align', 'fillColor']) {
+      delete next[key]
+    }
+    return next as NodeStyle
+  })
+}
+
+/** Clear both manual width and minimum height, returning to content sizing. */
+export function resetNodeSize(state: MapState, id: string): MapState {
+  return updateNodeStyle(state, id, (style) => {
+    if (style === undefined) return undefined
+    const next: Record<string, unknown> = { ...style }
+    delete next.width
+    delete next.minHeight
+    return next as NodeStyle
+  })
 }
 
 /** Set a node's note. */
@@ -539,7 +704,7 @@ export function nodesFromOutline(root: OutlineNodeLike): MindNode[] {
   const nodes: MindNode[] = []
   const walk = (entry: OutlineNodeLike, parentId: string | null, order: number): void => {
     const id = newNodeId()
-    nodes.push({ id, title: entry.title, note: entry.note, parentId, order, collapsed: false, source: null })
+    nodes.push({ id, title: normaliseNodeTitle(entry.title), note: entry.note, parentId, order, collapsed: false, source: null })
     entry.children.forEach((child, index) => walk(child, id, index))
   }
   walk(root, null, 0)

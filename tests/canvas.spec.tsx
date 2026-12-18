@@ -826,4 +826,200 @@ describe('the canvas', () => {
     expect(custom.editor().state?.title).toBe('产品发布计划')
     expect(screen.getByDisplayValue('产品发布计划')).toBeTruthy()
   })
+
+  it('shows the floating toolbar on selection and toggles whole-node styles with undo', async () => {
+    const { editor } = renderLive()
+    await screen.findByText('B')
+    const toolbar = screen.getByRole('toolbar', { name: '节点编辑栏' })
+    expect(within(toolbar).getByRole('button', { name: '加粗' }).getAttribute('aria-pressed')).toBe('false')
+
+    fireEvent.click(screen.getByText('A'))
+    const bold = within(toolbar).getByRole('button', { name: '加粗' })
+    fireEvent.click(bold)
+    await waitFor(() => {
+      expect(editor().state?.nodes.find((node) => node.title === 'A')?.style).toEqual({ bold: true })
+    })
+    await waitFor(() => {
+      expect(within(toolbar).getByRole('button', { name: '加粗' }).getAttribute('aria-pressed')).toBe('true')
+    })
+
+    fireEvent.keyDown(screen.getByRole('application'), { key: 'z', metaKey: true })
+    await waitFor(() => {
+      expect(editor().state?.nodes.find((node) => node.title === 'A')?.style).toBeUndefined()
+    })
+  })
+
+  it('commits typed title before applying a style without losing the edit session', async () => {
+    const editor = editorFor(sample())
+    render(<Canvas {...canvasProps(editor)} />)
+    fireEvent.click(screen.getByText('B'))
+    fireEvent.doubleClick(screen.getByText('B'))
+    const input = screen.getByLabelText('改名') as HTMLTextAreaElement
+    fireEvent.change(input, { target: { value: 'B 新标题' } })
+    const toolbar = screen.getByRole('toolbar', { name: '节点编辑栏' })
+    const bold = within(toolbar).getByRole('button', { name: '加粗' })
+    fireEvent.pointerDown(bold)
+    fireEvent.click(bold)
+    await waitFor(() => {
+      const node = editor.state?.nodes.find((entry) => entry.title === 'B 新标题')
+      expect(node?.style).toEqual({ bold: true })
+    })
+    // The textarea stays mounted (not recreated) so typing can continue.
+    expect(screen.getByLabelText('改名')).toBeTruthy()
+    // This was a committed edit, not a new node: Escape must not roll it back.
+    fireEvent.keyDown(screen.getByLabelText('改名'), { key: 'Escape' })
+    expect(editor.state?.nodes.find((entry) => entry.title === 'B 新标题')?.style).toEqual({ bold: true })
+  })
+
+  it('offers colour, fill, font size, alignment and width menus on the toolbar', async () => {
+    const { editor } = renderLive()
+    await screen.findByText('B')
+    fireEvent.click(screen.getByText('A'))
+    const toolbar = screen.getByRole('toolbar', { name: '节点编辑栏' })
+    const byName = (pattern: RegExp): HTMLElement => within(toolbar).getByRole('button', { name: pattern })
+
+    fireEvent.click(byName(/文字颜色/))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '强调' }))
+    await waitFor(() => {
+      expect(editor().state?.nodes.find((node) => node.title === 'A')?.style?.textColor).toBe('accent')
+    })
+
+    fireEvent.click(byName(/填充色/))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '蓝色' }))
+    await waitFor(() => {
+      expect(editor().state?.nodes.find((node) => node.title === 'A')?.style?.fillColor).toBe('blue')
+    })
+    await waitFor(() => {
+      expect((screen.getByText('A').closest('.mm-node') as HTMLElement).getAttribute('data-fill')).toBe('blue')
+    })
+
+    fireEvent.click(byName(/字号/))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '大' }))
+    await waitFor(() => {
+      expect(editor().state?.nodes.find((node) => node.title === 'A')?.style?.fontSize).toBe('lg')
+    })
+
+    fireEvent.click(byName(/对齐/))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '居中' }))
+    await waitFor(() => {
+      expect(editor().state?.nodes.find((node) => node.title === 'A')?.style?.align).toBe('center')
+    })
+
+    fireEvent.click(byName(/尺寸/))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '宽度 480px' }))
+    await waitFor(() => {
+      expect(editor().state?.nodes.find((node) => node.title === 'A')?.style?.width).toBe(480)
+    })
+
+    fireEvent.click(within(toolbar).getByRole('button', { name: '清除格式' }))
+    await waitFor(() => {
+      expect(editor().state?.nodes.find((node) => node.title === 'A')?.style).toEqual({ width: 480 })
+    })
+  })
+
+  it('resizes a node by dragging a handle, commits once, and cancels with Escape', async () => {
+    const editor = editorFor(sample())
+    render(<Canvas {...canvasProps(editor)} />)
+    fireEvent.click(screen.getByText('A'))
+    const state = editor.state
+    if (state === null) throw new Error('missing state')
+    const aId = state.nodes.find((node) => node.title === 'A')?.id ?? ''
+    const origin = layoutTree(state.nodes).byId.get(aId)
+    if (origin === undefined) throw new Error('missing layout')
+
+    const nodeA = screen.getByText('A').closest('.mm-node') as HTMLElement
+    const widthHandle = within(nodeA).getByLabelText('拖动调整宽度')
+    fireEvent.pointerDown(widthHandle, { pointerId: 1, button: 0, clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 260, clientY: 100 })
+    fireEvent.pointerUp(window, { pointerId: 1 })
+    await waitFor(() => {
+      expect(editor.state?.nodes.find((node) => node.id === aId)?.style?.width).toBe(Math.min(720, origin.width + 160))
+    })
+    // One gesture is one undo step.
+    fireEvent.keyDown(screen.getByRole('application'), { key: 'z', metaKey: true })
+    await waitFor(() => {
+      expect(editor.state?.nodes.find((node) => node.id === aId)?.style).toBeUndefined()
+    })
+
+    const cornerHandle = within(nodeA).getByLabelText('拖动调整宽度和最小高度')
+    fireEvent.pointerDown(cornerHandle, { pointerId: 2, button: 0, clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(window, { pointerId: 2, clientX: 100, clientY: 250 })
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(editor.state?.nodes.find((node) => node.id === aId)?.style).toBeUndefined()
+
+    fireEvent.pointerDown(cornerHandle, { pointerId: 3, button: 0, clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(window, { pointerId: 3, clientX: 100, clientY: 250 })
+    fireEvent.pointerUp(window, { pointerId: 3 })
+    await waitFor(() => {
+      expect(editor.state?.nodes.find((node) => node.id === aId)?.style?.minHeight).toBe(origin.height + 150)
+    })
+  })
+
+  it('lays nodes out from measured DOM boxes instead of estimated fixed heights', async () => {
+    const editor = editorFor(sample())
+    const state = editor.state
+    if (state === null) throw new Error('missing state')
+    const sizes = new Map<string, { width: number; height: number }>()
+    sizes.set(state.nodes.find((node) => node.parentId === null)?.id ?? '', { width: 420, height: 300 })
+    sizes.set(state.nodes.find((node) => node.title === 'A')?.id ?? '', { width: 300, height: 220 })
+    sizes.set(state.nodes.find((node) => node.title === 'A1')?.id ?? '', { width: 240, height: 100 })
+    sizes.set(state.nodes.find((node) => node.title === 'B')?.id ?? '', { width: 200, height: 90 })
+    const measure = (element: HTMLElement): { width: number; height: number } | null => {
+      const size = element.getAttribute('data-node-id')
+      return size === null ? null : (sizes.get(size) ?? null)
+    }
+    render(<Canvas {...canvasProps(editor)} measure={measure} />)
+    const a = screen.getByText('A').closest('.mm-node') as HTMLElement
+    const root = screen.getByText('Root').closest('.mm-node') as HTMLElement
+    await waitFor(() => {
+      expect(a.style.left).toBe('484px')
+      expect(root.style.top).toBe('11px')
+    })
+    // Visible nodes no longer get a fixed inline height or a capped fixed width.
+    expect(root.style.height).toBe('')
+    expect(root.style.width).toBe('max-content')
+    expect(a.style.height).toBe('')
+  })
+
+  it('shows a note marker instead of a truncated note preview on the node', () => {
+    const base = sample()
+    const withNote: MapState = {
+      ...base,
+      nodes: base.nodes.map((node) => (node.title === 'A' ? { ...node, note: '完整备注内容' } : node)),
+    }
+    const editor = editorFor(withNote)
+    render(<Canvas {...canvasProps(editor)} />)
+    expect(screen.queryByText('完整备注内容')).toBeNull()
+    expect(screen.getByRole('img', { name: '含备注' })).toBeTruthy()
+    fireEvent.click(screen.getByText('A'))
+    fireEvent.click(screen.getByRole('button', { name: '详情' }))
+    expect((screen.getByLabelText('备注') as HTMLTextAreaElement).value).toBe('完整备注内容')
+  })
+
+  it('provides a keyboard entry into the floating toolbar with F6 and supports formatting shortcuts', async () => {
+    const editor = editorFor(sample())
+    render(<Canvas {...canvasProps(editor)} />)
+    const viewport = screen.getByRole('application')
+    viewport.focus()
+    fireEvent.keyDown(viewport, { key: 'F6' })
+    const toolbar = screen.getByRole('toolbar', { name: '节点编辑栏' })
+    expect(toolbar.contains(document.activeElement)).toBe(true)
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'F6' })
+    expect(document.activeElement).toBe(viewport)
+
+    fireEvent.click(screen.getByText('A'))
+    fireEvent.keyDown(viewport, { key: 'b', ctrlKey: true })
+    await waitFor(() => {
+      expect(editor.state?.nodes.find((node) => node.title === 'A')?.style).toEqual({ bold: true })
+    })
+  })
+
+  it('disables delete for the root in the floating toolbar', () => {
+    const editor = editorFor(sample())
+    render(<Canvas {...canvasProps(editor)} />)
+    const toolbar = screen.getByRole('toolbar', { name: '节点编辑栏' })
+    expect((within(toolbar).getByRole('button', { name: '删除' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByText('A'))
+    expect((within(toolbar).getByRole('button', { name: '删除' }) as HTMLButtonElement).disabled).toBe(false)
+  })
 })

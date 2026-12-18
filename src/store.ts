@@ -24,6 +24,8 @@ import { join } from 'node:path'
 import {
   LIMITS,
   newNodeId,
+  normaliseNodeStyle,
+  normaliseNodeTitle,
   validateTree,
   type MindMap,
   type MindMapSummary,
@@ -95,7 +97,8 @@ function decode(raw: unknown, fallbackId: string): StoredMap | null {
     const node = entry as Record<string, unknown>
     if (typeof node.id !== 'string' || typeof node.title !== 'string') return null
     const parentId = node.parentId === null || typeof node.parentId === 'string' ? node.parentId : null
-    nodes.push({
+    const style = normaliseNodeStyle(node.style)
+    const decoded: MindNode = {
       id: node.id,
       title: node.title,
       note: typeof node.note === 'string' ? node.note : '',
@@ -103,7 +106,9 @@ function decode(raw: unknown, fallbackId: string): StoredMap | null {
       order: typeof node.order === 'number' && Number.isFinite(node.order) ? node.order : 0,
       collapsed: node.collapsed === true,
       source: decodeSource(node.source),
-    })
+      ...(style === undefined ? {} : { style }),
+    }
+    nodes.push(decoded)
   }
   if (validateTree(nodes) !== null) return null
   const now = new Date().toISOString()
@@ -389,14 +394,16 @@ function clampTitle(title: string, limit: number): string {
 
 /** Normalise one node's text fields to their limits. */
 function normaliseNode(node: MindNode): MindNode {
+  const style = normaliseNodeStyle(node.style)
   return {
     id: node.id,
-    title: clampTitle(node.title, LIMITS.title),
+    title: normaliseNodeTitle(node.title),
     note: node.note.slice(0, LIMITS.note),
     parentId: node.parentId,
     order: node.order,
     collapsed: node.collapsed,
     source: node.source,
+    ...(style === undefined ? {} : { style }),
   }
 }
 

@@ -225,6 +225,116 @@ export function OutlineGlyph({ size = 16 }: GlyphProps): JSX.Element {
   )
 }
 
+/** Bold "B" for the node toolbar. */
+export function BoldGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M4.5 2.8h4a2.7 2.7 0 010 5.4h-4V2.8zM4.5 8.2h4.5a2.5 2.5 0 010 5h-4.5v-5z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/** Italic "I". */
+export function ItalicGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M6.8 3h4.2M5 13h4.2M9.5 3l-3 10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/** Underlined "U". */
+export function UnderlineGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M4.2 2.8v4.6a3.8 3.8 0 007.6 0V2.8M3 13.5h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/** Struck-through "S". */
+export function StrikeGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M11.3 4.2c-.5-1-1.7-1.5-3.2-1.5-1.9 0-3.2.9-3.2 2.3 0 .8.4 1.3 1.1 1.7M4.8 11.6c.5 1 1.7 1.6 3.2 1.6 2 0 3.4-.9 3.4-2.4 0-.7-.3-1.2-.8-1.6M2.2 8h11.6" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/** Letter "A" with a colour bar. */
+export function TextColorGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M4 10.2l3.6-7.4h.8l3.6 7.4M5.4 8h5.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M3 13h10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/** Two "A" sizes for the font-size menu. */
+export function FontSizeGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M1.8 12l3.1-7h.6l3.1 7M2.8 9.7h4.8M9.8 12l2.2-4.6h.4L14.6 12M10.4 10.6h4" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/** Paragraph alignment icon. */
+export function AlignGlyph({ size = 16, align = 'left' }: GlyphProps & { readonly align?: 'left' | 'center' | 'right' }): JSX.Element {
+  const widths = [12, 8, 10, 7]
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      {widths.map((width, index) => (
+        <path
+          key={index}
+          d={`M${String(align === 'center' ? 8 - width / 2 : align === 'right' ? 14 - width : 2)} ${String(3.5 + index * 3)}h${String(width)}`}
+          stroke="currentColor"
+          strokeWidth="1.3"
+          strokeLinecap="round"
+        />
+      ))}
+    </svg>
+  )
+}
+
+/** Paint bucket for node fill colour. */
+export function FillGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M2.8 8.4l5.4-5.4 4.2 4.2-5.4 5.4-4.2-4.2zM5.5 5.7L3.8 4M12.7 9.8c.8 1.1 1.2 1.9 1.2 2.4a1.4 1.4 0 01-2.8 0c0-.5.4-1.3 1.6-2.4z" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/** Resize frame with a diagonal arrow. */
+export function SizeGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="2.5" y="2.5" width="11" height="11" rx="1.6" stroke="currentColor" strokeWidth="1.2" />
+      <path d="M6 10l4-4M6.8 6H10v3.2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/** Eraser-like clear formatting icon. */
+export function ClearFormatGlyph({ size = 16 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M3 4h6M6 4l-1.5 8M9.8 8.4l4.2 4.2M14 8.4l-4.2 4.2" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/** Small note marker for a node with details. */
+export function NoteGlyph({ size = 14 }: GlyphProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M4 2.5h5.5L12.5 5.5V13.5H4V2.5zM9.5 2.5v3h3M6 8h4.5M6 10.5h4.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
 /**
  * The illustration the empty library shows.
  *

@@ -51,4 +51,28 @@ describe('the stylesheet', () => {
   it('honours the reduced-motion preference', () => {
     expect(STYLES).toContain('@media (prefers-reduced-motion: reduce)')
   })
+
+  it('never clips node titles with a line clamp or ellipsis', () => {
+    const title = declarations('.mm-node__title {')
+    expect(title).not.toContain('-webkit-line-clamp')
+    expect(title).not.toContain('-webkit-box-orient')
+    expect(title).not.toContain('text-overflow')
+    expect(title).not.toContain('overflow: hidden')
+    expect(title).toContain('overflow-wrap: anywhere')
+    expect(title).toContain('white-space: normal')
+    const node = declarations('.mm-node {')
+    expect(node).not.toMatch(/\bheight\s*:/)
+  })
+
+  it('uses an auto-growing textarea and theme-token palette for styled nodes', () => {
+    const input = declarations('.mm-node__input {')
+    expect(input).toContain('field-sizing: content')
+    expect(input).toContain('resize: none')
+    const blue = declarations('.mm-node[data-fill="blue"] {')
+    expect(blue).toContain('var(--dsw-alias-state-business-primary)')
+    expect(blue).not.toMatch(/#[0-9a-f]{3,8}/i)
+    expect(STYLES).toContain('.mm-node-toolbar {')
+    expect(STYLES).toContain('.mm-node-popover {')
+    expect(STYLES).toContain('.mm-node__noteMark')
+  })
 })

@@ -8,14 +8,23 @@ import {
   moveNode,
   nodesFromOutline,
   outdentNode,
+  patchNodeStyle,
   removeNode,
+  resetNodeSize,
+  resetNodeTextStyle,
   reorderNode,
   rename,
+  setNodeMinHeight,
+  setNodeWidth,
+  setNodeStyle,
   setNote,
+  toggleNodeStyle,
   toggleCollapsed,
   toMarkdown,
   type MapState,
+  type NodeMeasurement,
 } from '../src/client/tree.js'
+import { STYLE_LIMITS } from '../src/types.js'
 
 /** Build a map state with a root and two children from a literal outline. */
 function sample(): MapState {
@@ -237,5 +246,94 @@ describe('tree model', () => {
       nodes: state.nodes.map((node) => (node.id === idOf(state, 'A') ? { ...node, note: 'detail' } : node)),
     }
     expect(toMarkdown(withNote.nodes, idOf(state, 'A'))).toBe(['- A', '  detail', '  - A1'].join('\n'))
+  })
+
+  it('lays out nodes from measured outer boxes, including unlimited wrapped heights', () => {
+    const state = sample()
+    const root = rootId(state)
+    const aId = idOf(state, 'A')
+    const a1Id = idOf(state, 'A1')
+    const bId = idOf(state, 'B')
+    const sizes = new Map<string, NodeMeasurement>([
+      [root, { width: 420, height: 240, intrinsicHeight: 180 }],
+      [aId, { width: 300, height: 310, intrinsicHeight: 290 }],
+      [a1Id, { width: 240, height: 120 }],
+      [bId, { width: 200, height: 90 }],
+    ])
+    const layout = layoutTree(state.nodes, sizes)
+    const rootEntry = layout.byId.get(root)
+    const a = layout.byId.get(aId)
+    const b = layout.byId.get(bId)
+    if (rootEntry === undefined || a === undefined || b === undefined) throw new Error('missing layout entries')
+    expect(rootEntry.width).toBe(420)
+    expect(rootEntry.height).toBe(240)
+    // Child column begins after the measured root width plus the level gap.
+    expect(a.x).toBe(420 + 64)
+    expect(b.y).toBeGreaterThanOrEqual(a.y + 310 + 12)
+    // The root is centred against its full visible subtree band:
+    // 310 + 12 + 90 = 412 tall, so the 240 tall root starts at y = 86.
+    expect(rootEntry.y).toBe(86)
+  })
+
+  it('falls back to an unclamped estimate before measurement and does not reserve inline note preview space', () => {
+    const longTitle = '这是一个非常非常长的节点标题用来验证换行之后布局不会互相覆盖'.repeat(3)
+    const state: MapState = {
+      id: 'map-long-2',
+      title: 'Long',
+      nodes: nodesFromOutline({
+        title: 'Root',
+        note: '',
+        children: [
+          { title: longTitle, note: '', children: [] },
+          { title: 'Plain', note: '', children: [] },
+        ],
+      }),
+    }
+    const layout = layoutTree(state.nodes)
+    const longId = idOf(state, longTitle)
+    const long = layout.byId.get(longId)
+    const next = layout.byId.get(idOf(state, 'Plain'))
+    if (long === undefined || next === undefined) throw new Error('missing layout entries')
+    expect(long.height).toBeGreaterThan(44 + 20)
+    expect(next.y).toBeGreaterThanOrEqual(long.y + long.height)
+    const withNote = {
+      ...state,
+      nodes: state.nodes.map((node) => (node.id === longId ? { ...node, note: 'a long detail' } : node)),
+    }
+    const longWithNote = layoutTree(withNote.nodes).byId.get(longId)
+    expect(longWithNote?.height).toBe(long.height)
+  })
+
+  it('keeps style helpers pure, normalised and no-op safe', () => {
+    const state = sample()
+    const aId = idOf(state, 'A')
+    const styled = toggleNodeStyle(state, aId, 'bold')
+    expect(styled.nodes.find((node) => node.id === aId)?.style).toEqual({ bold: true })
+    expect(toggleNodeStyle(styled, aId, 'bold').nodes.find((node) => node.id === aId)?.style).toBeUndefined()
+    // Toggling a style that is already off still changes state; a no-op clear
+    // on an unstyled node returns the original document.
+    expect(resetNodeTextStyle(state, aId)).toBe(state)
+    const withWidth = setNodeWidth(styled, aId, 480)
+    expect(withWidth.nodes.find((node) => node.id === aId)?.style).toEqual({ bold: true, width: 480 })
+    const withHeight = setNodeMinHeight(withWidth, aId, 300)
+    expect(withHeight.nodes.find((node) => node.id === aId)?.style).toEqual({ bold: true, width: 480, minHeight: 300 })
+    const clearedText = resetNodeTextStyle(withHeight, aId)
+    expect(clearedText.nodes.find((node) => node.id === aId)?.style).toEqual({ width: 480, minHeight: 300 })
+    expect(resetNodeSize(clearedText, aId).nodes.find((node) => node.id === aId)?.style).toBeUndefined()
+    expect(setNodeWidth(state, aId, 1).nodes.find((node) => node.id === aId)?.style?.width).toBe(STYLE_LIMITS.widthMin)
+    expect(setNodeWidth(state, aId, 99999).nodes.find((node) => node.id === aId)?.style?.width).toBe(STYLE_LIMITS.widthMax)
+    expect(setNodeMinHeight(state, aId, 0).nodes.find((node) => node.id === aId)?.style).toBeUndefined()
+    const patched = patchNodeStyle(state, aId, { italic: true, width: 500 })
+    expect(patched.nodes.find((node) => node.id === aId)?.style).toEqual({ italic: true, width: 500 })
+    expect(setNodeStyle(state, aId, { strike: true }).nodes.find((node) => node.id === aId)?.style).toEqual({ strike: true })
+  })
+
+  it('normalises titles on the client so save and reload cannot change text', () => {
+    const state = sample()
+    const aId = idOf(state, 'A')
+    const next = rename(state, aId, '  第一行\n  第二行   ')
+    expect(next.nodes.find((node) => node.id === aId)?.title).toBe('第一行 第二行')
+    expect(rename(next, aId, '第一行 第二行')).toBe(next)
+    expect(next.nodes.find((node) => node.id === aId)?.title).not.toContain('\n')
   })
 })

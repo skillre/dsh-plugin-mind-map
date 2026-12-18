@@ -24,6 +24,34 @@ export const TAB_TYPE_ID = '@skillre/dsh-plugin-mind-map'
 /** The `main` panel key the wide canvas occupies. */
 export const PANEL_KEY = 'skillre-mind-map-canvas'
 
+/** Semantic text colours; mapped to theme variables by the client stylesheet. */
+export type NodeTextColor = 'default' | 'muted' | 'accent' | 'success' | 'warning' | 'danger'
+
+/** Fill palettes; each palette pairs a readable foreground with its background. */
+export type NodeFillColor = 'default' | 'blue' | 'green' | 'amber' | 'rose' | 'violet' | 'slate'
+
+/** Relative font-size presets, preserving the default size of each depth. */
+export type NodeFontSize = 'sm' | 'md' | 'lg'
+
+/** Horizontal alignment of wrapped node text. */
+export type NodeAlign = 'left' | 'center' | 'right'
+
+/** Optional visual and sizing overrides for one node. */
+export interface NodeStyle {
+  readonly bold?: boolean
+  readonly italic?: boolean
+  readonly underline?: boolean
+  readonly strike?: boolean
+  readonly textColor?: NodeTextColor
+  readonly fontSize?: NodeFontSize
+  readonly align?: NodeAlign
+  readonly fillColor?: NodeFillColor
+  /** Fixed width in world pixels; absent means automatic width. */
+  readonly width?: number
+  /** Minimum height in world pixels; never smaller than the natural content. */
+  readonly minHeight?: number
+}
+
 /** One node of a map. */
 export interface MindNode {
   /** Stable within its map; survives re-parenting and reordering. */
@@ -40,6 +68,8 @@ export interface MindNode {
   readonly collapsed: boolean
   /** Where the node came from, when it was imported from a reply. */
   readonly source: NodeSource | null
+  /** Optional appearance and size overrides; old maps simply omit it. */
+  readonly style?: NodeStyle
 }
 
 /**
@@ -120,6 +150,82 @@ export const LIMITS = Object.freeze({
   /** Maximum maps one workspace may hold. */
   mapsPerWorkspace: 200,
 })
+
+/** Size bounds for node boxes, in world pixels. */
+export const STYLE_LIMITS = Object.freeze({
+  /** Narrowest manual width; text wraps and the box grows taller. */
+  widthMin: 160,
+  /** Widest manual width. */
+  widthMax: 720,
+  /** Automatic width stops growing here and starts wrapping. */
+  autoWidthMax: 320,
+  /** Upper bound for an explicit minimum height. */
+  minHeightMax: 2000,
+})
+
+/**
+ * Collapse whitespace and clamp a node title.
+ *
+ * Shared by Host storage and Client commits so an in-memory title is already
+ * in the shape a save/reload will produce (multiline paste cannot silently
+ * change after saving).
+ */
+export function normaliseNodeTitle(title: string): string {
+  return title.replace(/\s+/g, ' ').trim().slice(0, LIMITS.title)
+}
+
+const NODE_TEXT_COLORS: readonly NodeTextColor[] = ['default', 'muted', 'accent', 'success', 'warning', 'danger']
+const NODE_FILL_COLORS: readonly NodeFillColor[] = ['default', 'blue', 'green', 'amber', 'rose', 'violet', 'slate']
+const NODE_FONT_SIZES: readonly NodeFontSize[] = ['sm', 'md', 'lg']
+const NODE_ALIGNS: readonly NodeAlign[] = ['left', 'center', 'right']
+
+function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T | undefined {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? value as T : undefined
+}
+
+/**
+ * Validate an untrusted style object and drop default/unknown fields.
+ *
+ * The returned object only contains non-default values, which keeps old files,
+ * empty styles and freshly toggled styles comparable without noise.
+ */
+export function normaliseNodeStyle(raw: unknown): NodeStyle | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const source = raw as Record<string, unknown>
+  const result: {
+    bold?: boolean
+    italic?: boolean
+    underline?: boolean
+    strike?: boolean
+    textColor?: NodeTextColor
+    fontSize?: NodeFontSize
+    align?: NodeAlign
+    fillColor?: NodeFillColor
+    width?: number
+    minHeight?: number
+  } = {}
+  if (source.bold === true) result.bold = true
+  if (source.italic === true) result.italic = true
+  if (source.underline === true) result.underline = true
+  if (source.strike === true) result.strike = true
+  const textColor = oneOf(source.textColor, NODE_TEXT_COLORS)
+  if (textColor !== undefined && textColor !== 'default') result.textColor = textColor
+  const fontSize = oneOf(source.fontSize, NODE_FONT_SIZES)
+  if (fontSize !== undefined && fontSize !== 'md') result.fontSize = fontSize
+  const align = oneOf(source.align, NODE_ALIGNS)
+  if (align !== undefined && align !== 'left') result.align = align
+  const fillColor = oneOf(source.fillColor, NODE_FILL_COLORS)
+  if (fillColor !== undefined && fillColor !== 'default') result.fillColor = fillColor
+  if (typeof source.width === 'number' && Number.isFinite(source.width)) {
+    const width = Math.max(STYLE_LIMITS.widthMin, Math.min(STYLE_LIMITS.widthMax, Math.round(source.width)))
+    result.width = width
+  }
+  if (typeof source.minHeight === 'number' && Number.isFinite(source.minHeight)) {
+    const minHeight = Math.max(0, Math.min(STYLE_LIMITS.minHeightMax, Math.round(source.minHeight)))
+    if (minHeight > 0) result.minHeight = minHeight
+  }
+  return Object.keys(result).length === 0 ? undefined : result
+}
 
 /** Save lifecycle shown in the canvas header. */
 export type SaveState = 'idle' | 'saving' | 'saved' | 'failed'
