@@ -40,6 +40,14 @@ const idSchema = z.string().min(1).max(128)
 const titleSchema = z.string().max(LIMITS.mapTitle)
 
 /**
+ * Node style overrides are normalised by the store (`normaliseNodeStyle`), which
+ * clamps sizes and drops default/unknown fields. Accept any object here so a
+ * style field cannot be rejected by the wire schema before that shared
+ * normaliser gets to run.
+ */
+const styleSchema = z.record(z.string(), z.unknown())
+
+/**
  * One node on the wire.
  *
  * Bounds are not enforced with `.min/.max` on the text fields: the store clamps
@@ -54,6 +62,7 @@ const nodeSchema = z
     parentId: idSchema.nullable(),
     order: z.number().finite(),
     collapsed: z.boolean(),
+    style: styleSchema.optional(),
     source: z
       .object({
         sessionId: z.string().min(1).max(128),

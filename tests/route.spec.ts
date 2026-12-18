@@ -99,6 +99,87 @@ describe('the mind-map route', () => {
     expect(saved.result.value.map.nodes.length).toBe(3)
   })
 
+  it('round-trips node style and size fields through create, save and load', async () => {
+    const styledNodes = [
+      {
+        ...NODES[0],
+        style: {
+          bold: true,
+          italic: true,
+          underline: true,
+          strike: true,
+          textColor: 'accent',
+          fontSize: 'lg',
+          align: 'center',
+          fillColor: 'blue',
+          width: 480,
+          minHeight: 180,
+        },
+      },
+      { ...NODES[1], style: { italic: true, width: 360, fillColor: 'green' } },
+    ]
+    const created = await call({ action: 'create', workspaceId: 'ws-a', title: 'Styled', nodes: styledNodes })
+    expect(created.result.ok).toBe(true)
+    if (!created.result.ok) return
+    const id = String(created.result.value.map.id)
+
+    const loaded = await call({ action: 'load', workspaceId: 'ws-a', id })
+    expect(loaded.result.ok).toBe(true)
+    if (!loaded.result.ok) return
+    expect(loaded.result.value.map.nodes[0].style).toEqual(styledNodes[0]?.style)
+    expect(loaded.result.value.map.nodes[1].style).toEqual(styledNodes[1]?.style)
+
+    const edited = [
+      { ...styledNodes[0], title: 'Root edited', style: { ...styledNodes[0]?.style, textColor: 'danger', width: 560 } },
+      { ...styledNodes[1], style: { ...styledNodes[1]?.style, underline: true, minHeight: 140 } },
+    ]
+    const saved = await call({ action: 'save', workspaceId: 'ws-a', id, title: 'Styled', nodes: edited })
+    expect(saved.result.ok).toBe(true)
+    if (!saved.result.ok) return
+    expect(saved.result.value.map.nodes[0].title).toBe('Root edited')
+    expect(saved.result.value.map.nodes[0].style).toEqual(edited[0]?.style)
+    expect(saved.result.value.map.nodes[1].style).toEqual(edited[1]?.style)
+
+    const reloaded = await call({ action: 'load', workspaceId: 'ws-a', id })
+    expect(reloaded.result.ok).toBe(true)
+    if (!reloaded.result.ok) return
+    expect(reloaded.result.value.map.nodes[0].style).toEqual(edited[0]?.style)
+    expect(reloaded.result.value.map.nodes[1].style).toEqual(edited[1]?.style)
+  })
+
+  it('lets the store normalise style fields instead of rejecting the request', async () => {
+    const id = await create()
+    const saved = await call({
+      action: 'save',
+      workspaceId: 'ws-a',
+      id,
+      title: 'Normalised styles',
+      nodes: [
+        {
+          ...NODES[0],
+          style: {
+            bold: false,
+            fontSize: 'md',
+            align: 'left',
+            fillColor: 'default',
+            textColor: 'not-a-colour',
+            width: 99999,
+            minHeight: 0,
+            unknown: true,
+          },
+        },
+        {
+          ...NODES[1],
+          style: { italic: true, width: 10, minHeight: 99999, fillColor: 'rose' },
+        },
+      ],
+    })
+    expect(saved.result.ok).toBe(true)
+    if (!saved.result.ok) return
+    expect(saved.result.value.map.nodes[0].style).toEqual({ width: 720 })
+    expect(saved.result.value.map.nodes[1].style).toEqual({ italic: true, width: 160, minHeight: 2000, fillColor: 'rose' })
+  })
+
   it('gives a map created without nodes a real root, so it lists and loads', async () => {
     // The library's "new map" button calls create with no nodes. Writing an
     // empty node list used to produce a file decode() rejects: the new map did
