@@ -2,6 +2,15 @@
 
 版本变更记录。每个版本对应一个 `vX.Y.Z` tag，见 [Releases](https://github.com/skillre/dsh-plugin-mind-map/releases)。
 
+## 0.1.15
+
+- 迁移：适配 DSH `0.4.1-alpha.1`。`engines.dsh` 更新为 `^0.4.1-alpha.1`；
+  Cordis/Schemastery 依赖对齐目标版本，客户端迁移到 React 19 类型与运行时
+  （`react`/`react-dom` `^19.3.1`，baseline 模块继续外置，`JSX.Element` 改为
+  `React.JSX.Element`）。
+- 修复：右侧栏导图库从 slot 声明的 `useTabInfo` prop 读取 tab 信息，不再读取运行时
+  不会提供的 `props.hooks.tabInfo`；恢复「面板重新可见时刷新导图库」，并补充回归测试。
+
 ## 0.1.14
 
 - 调整：节点右键菜单移除逐项列出的「移动到…」目标，只保留节点自身动作；移动父级与顺序仍由

@@ -13,7 +13,7 @@ import type { ReactNode } from 'react'
 import { STYLES } from './styles.js'
 
 /** Injects the stylesheet once per mount; unmounting removes it. */
-export function StyleHost(): JSX.Element {
+export function StyleHost(): React.JSX.Element {
   return <style>{STYLES}</style>
 }
 
@@ -23,7 +23,7 @@ export interface GlyphProps {
 }
 
 /** A small mind-map glyph: one node branching into two. */
-export function MapGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function MapGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <rect x="1" y="6.5" width="5" height="3" rx="1" stroke="currentColor" strokeWidth="1.2" />
@@ -35,7 +35,7 @@ export function MapGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** A plus glyph. */
-export function PlusGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function PlusGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
@@ -44,7 +44,7 @@ export function PlusGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** Add a child: a node branching down to a new child. */
-export function AddChildGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function AddChildGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <rect x="1.8" y="2.3" width="6" height="4.1" rx="1.1" stroke="currentColor" strokeWidth="1.25" />
@@ -65,7 +65,7 @@ export function AddChildGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** Add a sibling: an existing pair of equal-level rows with a new add mark. */
-export function AddSiblingGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function AddSiblingGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <rect x="1.8" y="2.8" width="5.7" height="3.3" rx="1.1" stroke="currentColor" strokeWidth="1.25" />
@@ -81,7 +81,7 @@ export function AddSiblingGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** A left chevron, used for "back". */
-export function BackGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function BackGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M10 3L5 8l5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -90,7 +90,7 @@ export function BackGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** A magnifier. */
-export function SearchGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function SearchGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <circle cx="7" cy="7" r="4.2" stroke="currentColor" strokeWidth="1.4" />
@@ -100,7 +100,7 @@ export function SearchGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** A chevron pointing right (collapsed) or down (expanded). */
-export function ChevronGlyph({ size = 12, open }: GlyphProps & { open: boolean }): JSX.Element {
+export function ChevronGlyph({ size = 12, open }: GlyphProps & { open: boolean }): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 12 12" fill="none" aria-hidden="true">
       <path
@@ -115,7 +115,7 @@ export function ChevronGlyph({ size = 12, open }: GlyphProps & { open: boolean }
 }
 
 /** A vertical ellipsis, for a row menu. */
-export function MoreGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function MoreGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <circle cx="8" cy="3.5" r="1.1" fill="currentColor" />
@@ -126,7 +126,7 @@ export function MoreGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** A close cross. */
-export function CloseGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function CloseGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
@@ -135,7 +135,7 @@ export function CloseGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** A plus/minus pair for zoom, drawn as text so it scales with the control. */
-export function ZoomGlyph({ plus }: { plus: boolean }): JSX.Element {
+export function ZoomGlyph({ plus }: { plus: boolean }): React.JSX.Element {
   return (
     <svg width={14} height={14} viewBox="0 0 14 14" fill="none" aria-hidden="true">
       <circle cx="6" cy="6" r="4" stroke="currentColor" strokeWidth="1.3" />
@@ -146,7 +146,7 @@ export function ZoomGlyph({ plus }: { plus: boolean }): JSX.Element {
 }
 
 /** A tick, for the custom checkbox. */
-export function CheckGlyph({ size = 12 }: GlyphProps): JSX.Element {
+export function CheckGlyph({ size = 12 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 12 12" fill="none" aria-hidden="true">
       <path d="M2.5 6.2l2.3 2.3 4.7-5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -155,7 +155,7 @@ export function CheckGlyph({ size = 12 }: GlyphProps): JSX.Element {
 }
 
 /** A curved arrow, for undo. */
-export function UndoGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function UndoGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M5.8 2.8L2.6 6l3.2 3.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
@@ -165,7 +165,7 @@ export function UndoGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** The mirror of the undo arrow, for redo. */
-export function RedoGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function RedoGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M10.2 2.8L13.4 6l-3.2 3.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
@@ -175,7 +175,7 @@ export function RedoGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** A tiny keyboard, for the shortcut guide button. */
-export function KeyboardGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function KeyboardGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <rect x="1.6" y="3.6" width="12.8" height="8.8" rx="2" stroke="currentColor" strokeWidth="1.3" />
@@ -185,7 +185,7 @@ export function KeyboardGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** A pencil, for renaming a node. */
-export function PencilGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function PencilGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path
@@ -200,7 +200,7 @@ export function PencilGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** A right-hand panel, for opening the node's detail drawer. */
-export function PanelGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function PanelGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <rect x="2" y="2.75" width="12" height="10.5" rx="2.2" stroke="currentColor" strokeWidth="1.3" />
@@ -210,7 +210,7 @@ export function PanelGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** Two overlapping sheets, for "copy as Markdown". */
-export function CopyGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function CopyGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <rect x="5.5" y="5.5" width="8" height="8" rx="1.8" stroke="currentColor" strokeWidth="1.3" />
@@ -220,7 +220,7 @@ export function CopyGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** A wastebasket, for deleting a node. */
-export function TrashGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function TrashGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M2.8 4.4h10.4M6.2 4.4V3.1c0-.5.4-.9.9-.9h1.8c.5 0 .9.4.9.9v1.3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
@@ -231,7 +231,7 @@ export function TrashGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** Four corner brackets, for "fit the whole map". */
-export function FitGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function FitGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M2.5 6V3.5a1 1 0 011-1H6M10 2.5h2.5a1 1 0 011 1V6M13.5 10v2.5a1 1 0 01-1 1H10M6 13.5H3.5a1 1 0 01-1-1V10" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
@@ -241,7 +241,7 @@ export function FitGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** Equal blocks on a grid, for "tidy map". */
-export function TidyGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function TidyGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <rect x="2.2" y="2.2" width="4.7" height="4.7" rx="1.1" stroke="currentColor" strokeWidth="1.25" />
@@ -253,7 +253,7 @@ export function TidyGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** An outlined warning triangle, for error states. */
-export function WarningGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function WarningGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M8 2.2c.3 0 .6.2.8.6l5.4 9.2c.4.7-.1 1.5-.9 1.5H2.7c-.8 0-1.3-.8-.9-1.5l5.4-9.2c.2-.4.5-.6.8-.6z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
@@ -264,7 +264,7 @@ export function WarningGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** Three indented lines, for "paste an outline". */
-export function OutlineGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function OutlineGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M2.5 3.5h11M6.5 8h7M6.5 12.5h7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
@@ -275,7 +275,7 @@ export function OutlineGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** Bold "B" for the node toolbar. */
-export function BoldGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function BoldGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M4.5 2.8h4a2.7 2.7 0 010 5.4h-4V2.8zM4.5 8.2h4.5a2.5 2.5 0 010 5h-4.5v-5z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
@@ -284,7 +284,7 @@ export function BoldGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** Italic "I". */
-export function ItalicGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function ItalicGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M6.8 3h4.2M5 13h4.2M9.5 3l-3 10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
@@ -293,7 +293,7 @@ export function ItalicGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** Underlined "U". */
-export function UnderlineGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function UnderlineGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M4.2 2.8v4.6a3.8 3.8 0 007.6 0V2.8M3 13.5h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
@@ -302,7 +302,7 @@ export function UnderlineGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** Struck-through "S". */
-export function StrikeGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function StrikeGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M11.3 4.2c-.5-1-1.7-1.5-3.2-1.5-1.9 0-3.2.9-3.2 2.3 0 .8.4 1.3 1.1 1.7M4.8 11.6c.5 1 1.7 1.6 3.2 1.6 2 0 3.4-.9 3.4-2.4 0-.7-.3-1.2-.8-1.6M2.2 8h11.6" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
@@ -311,7 +311,7 @@ export function StrikeGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** Letter "A" with a colour bar. */
-export function TextColorGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function TextColorGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M4 10.2l3.6-7.4h.8l3.6 7.4M5.4 8h5.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
@@ -321,7 +321,7 @@ export function TextColorGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** Two "A" sizes for the font-size menu. */
-export function FontSizeGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function FontSizeGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M1.8 12l3.1-7h.6l3.1 7M2.8 9.7h4.8M9.8 12l2.2-4.6h.4L14.6 12M10.4 10.6h4" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
@@ -330,7 +330,7 @@ export function FontSizeGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** Paragraph alignment icon. */
-export function AlignGlyph({ size = 16, align = 'left' }: GlyphProps & { readonly align?: 'left' | 'center' | 'right' }): JSX.Element {
+export function AlignGlyph({ size = 16, align = 'left' }: GlyphProps & { readonly align?: 'left' | 'center' | 'right' }): React.JSX.Element {
   const widths = [12, 8, 10, 7]
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -348,7 +348,7 @@ export function AlignGlyph({ size = 16, align = 'left' }: GlyphProps & { readonl
 }
 
 /** Paint bucket for node fill colour. */
-export function FillGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function FillGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M2.8 8.4l5.4-5.4 4.2 4.2-5.4 5.4-4.2-4.2zM5.5 5.7L3.8 4M12.7 9.8c.8 1.1 1.2 1.9 1.2 2.4a1.4 1.4 0 01-2.8 0c0-.5.4-1.3 1.6-2.4z" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
@@ -357,7 +357,7 @@ export function FillGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** Resize frame with a diagonal arrow. */
-export function SizeGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function SizeGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <rect x="2.5" y="2.5" width="11" height="11" rx="1.6" stroke="currentColor" strokeWidth="1.2" />
@@ -367,7 +367,7 @@ export function SizeGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** Eraser-like clear formatting icon. */
-export function ClearFormatGlyph({ size = 16 }: GlyphProps): JSX.Element {
+export function ClearFormatGlyph({ size = 16 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M3 4h6M6 4l-1.5 8M9.8 8.4l4.2 4.2M14 8.4l-4.2 4.2" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
@@ -376,7 +376,7 @@ export function ClearFormatGlyph({ size = 16 }: GlyphProps): JSX.Element {
 }
 
 /** Small note marker for a node with details. */
-export function NoteGlyph({ size = 14 }: GlyphProps): JSX.Element {
+export function NoteGlyph({ size = 14 }: GlyphProps): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M4 2.5h5.5L12.5 5.5V13.5H4V2.5zM9.5 2.5v3h3M6 8h4.5M6 10.5h4.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
@@ -391,7 +391,7 @@ export function NoteGlyph({ size = 14 }: GlyphProps): JSX.Element {
  * variables the canvas uses, so it sits correctly in both the light and dark
  * theme and never picks up a white rectangle on a dark panel.
  */
-export function EmptyMapArt(): JSX.Element {
+export function EmptyMapArt(): React.JSX.Element {
   return (
     <svg className="mm-art" viewBox="0 0 224 142" fill="none" aria-hidden="true">
       <g className="mm-art__links">
@@ -440,7 +440,7 @@ export function Modal(props: {
   readonly labelId?: string
   /** Accessible label for the corner close button. */
   readonly closeLabel?: string
-}): JSX.Element {
+}): React.JSX.Element {
   const dialog = useRef<HTMLDivElement | null>(null)
   const opener = useRef<Element | null>(null)
 
@@ -544,7 +544,7 @@ export function Menu(props: {
   readonly y: number
   readonly items: readonly MenuItem[]
   readonly onClose: () => void
-}): JSX.Element {
+}): React.JSX.Element {
   const [position, setPosition] = useState({ x: props.x, y: props.y })
   const menu = useRef<HTMLDivElement | null>(null)
   const opener = useRef<Element | null>(null)

@@ -84,7 +84,7 @@ export interface TidyMeasureStageProps {
  * The first tick yields so the busy state can paint before a large map is
  * measured. The node cards stay mounted for the whole measurement session.
  */
-export function TidyMeasureStage(props: TidyMeasureStageProps): JSX.Element {
+export function TidyMeasureStage(props: TidyMeasureStageProps): React.JSX.Element {
   const stage = useRef<HTMLDivElement | null>(null)
   const onResult = useRef(props.onResult)
   onResult.current = props.onResult

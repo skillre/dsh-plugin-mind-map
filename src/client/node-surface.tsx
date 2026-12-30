@@ -45,7 +45,7 @@ export interface NodeSurfaceProps {
 }
 
 /** One node's complete inner content: accent bar, title and badges. */
-export function NodeSurface(props: NodeSurfaceProps): JSX.Element {
+export function NodeSurface(props: NodeSurfaceProps): React.JSX.Element {
   const { node, depth, hasChildren, hiddenCount, t } = props
   const titleStyle = nodeTitleStyle(node.style)
   const displayTitle = node.title === ''

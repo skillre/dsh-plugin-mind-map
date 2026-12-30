@@ -40,7 +40,7 @@ export interface ImportDialogProps {
 }
 
 /** Draw one outline level, indented. */
-function PreviewRows({ entry, depth }: { readonly entry: OutlineEntry; readonly depth: number }): JSX.Element {
+function PreviewRows({ entry, depth }: { readonly entry: OutlineEntry; readonly depth: number }): React.JSX.Element {
   return (
     <>
       <div
@@ -63,7 +63,7 @@ function PreviewRows({ entry, depth }: { readonly entry: OutlineEntry; readonly 
  * @param props - API, copy, target workspace, and the optional pre-filled text.
  * @returns the dialog.
  */
-export function ImportDialog(props: ImportDialogProps): JSX.Element {
+export function ImportDialog(props: ImportDialogProps): React.JSX.Element {
   const { t } = props
   const [text, setText] = useState(props.initialText ?? '')
   const [title, setTitle] = useState(props.initialTitle ?? '')

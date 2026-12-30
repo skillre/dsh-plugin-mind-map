@@ -75,7 +75,7 @@ type Load =
  * @param props - the API, copy, workspace context, and panel navigation.
  * @returns the panel.
  */
-export function LibraryPanel(props: LibraryProps): JSX.Element {
+export function LibraryPanel(props: LibraryProps): React.JSX.Element {
   const { api, t, context } = props
   const [load, setLoad] = useState<Load>({ status: 'idle' })
   const [query, setQuery] = useState('')
@@ -437,7 +437,7 @@ function RowMenu(props: {
   readonly onClose: () => void
   readonly onArchive: (archived: boolean) => void
   readonly onDelete: () => void
-}): JSX.Element {
+}): React.JSX.Element {
   const { t, map } = props
   const archived = map?.archived === true
   return (
@@ -469,7 +469,7 @@ function MenuHost(props: {
   readonly y: number
   readonly onClose: () => void
   readonly children: ReactNode
-}): JSX.Element {
+}): React.JSX.Element {
   const ref = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     const onDown = (event: PointerEvent): void => {

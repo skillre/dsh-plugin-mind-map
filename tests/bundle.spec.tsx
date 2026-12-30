@@ -167,7 +167,7 @@ describe('the shipped bundle', () => {
     if (body === undefined) throw new Error('no tab body registration')
     const inject = body.options.inject as (sessionId: string) => Record<string, unknown>
     const props = { ...standardProps(), ...inject('s1') }
-    const Component = body.component as unknown as (input: typeof props) => JSX.Element
+    const Component = body.component as unknown as (input: typeof props) => React.JSX.Element
 
     // A throw is the defect; a render with no visible heading is the same defect
     // one layer later, so both are asserted.

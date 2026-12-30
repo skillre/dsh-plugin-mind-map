@@ -120,7 +120,7 @@ function hasFormatting(node: MindNode): boolean {
  * @param props - selected node, screen anchor and the shared command callback.
  * @returns the toolbar and, when open, its menu popover.
  */
-export function NodeToolbar(props: NodeToolbarProps): JSX.Element {
+export function NodeToolbar(props: NodeToolbarProps): React.JSX.Element {
   const { node, t, anchor, viewport } = props
   const toolbarRef = useRef<HTMLDivElement | null>(null)
   const popoverRef = useRef<HTMLDivElement | null>(null)
@@ -247,10 +247,10 @@ export function NodeToolbar(props: NodeToolbarProps): JSX.Element {
 
   const button = (
     label: string,
-    glyph: JSX.Element,
+    glyph: React.JSX.Element,
     onClick: () => void,
     options?: { readonly pressed?: boolean; readonly disabled?: boolean; readonly danger?: boolean; readonly hint?: string },
-  ): JSX.Element => (
+  ): React.JSX.Element => (
     <button
       type="button"
       className={options?.danger === true ? 'mm-node-toolbar__btn mm-node-toolbar__btn--danger' : 'mm-node-toolbar__btn'}
@@ -268,9 +268,9 @@ export function NodeToolbar(props: NodeToolbarProps): JSX.Element {
   const trigger = (
     kind: MenuKind,
     label: string,
-    glyph: JSX.Element,
+    glyph: React.JSX.Element,
     current: string,
-  ): JSX.Element => (
+  ): React.JSX.Element => (
     <button
       type="button"
       className="mm-node-toolbar__btn"
@@ -292,8 +292,8 @@ export function NodeToolbar(props: NodeToolbarProps): JSX.Element {
   const menuItem = (
     label: string,
     action: NodeToolbarAction,
-    options?: { readonly checked?: boolean; readonly disabled?: boolean; readonly swatch?: JSX.Element },
-  ): JSX.Element => (
+    options?: { readonly checked?: boolean; readonly disabled?: boolean; readonly swatch?: React.JSX.Element },
+  ): React.JSX.Element => (
     <button
       key={label}
       type="button"

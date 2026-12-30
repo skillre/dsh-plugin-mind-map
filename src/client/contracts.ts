@@ -1,12 +1,13 @@
 /**
  * Structural mirrors of the DSH Client contracts this bundle consumes.
  *
- * Queried from the live 0.2.3-alpha.4 runtime:
+ * Queried from the live 0.4.1-alpha.1 runtime:
  * - `ctx.slots` (SlotRegistry): `inject(key, callback)` waits for a slot
  *   declaration, `register(options, component)` registers one entry through the
  *   caller's Fiber.
  * - `sidebar.right.pane.tab` is a `keyed` slot dispatched by the tab type's
- *   `id`; its body reads `useTabInfo()` from the framework-bound hook.
+ *   `id`; the slot declares the `hooks.tabInfo` factory, which the runtime
+ *   hands the body as the `useTabInfo` prop.
  * - `ctx.sidebarRightTabs.register(definition)` is stage one of a tab type;
  *   `ctx.sidebarRight.openTab(kind)` navigates to it.
  * - `main` is a `keyed` slot whose entry is selected by
@@ -51,9 +52,11 @@ export interface SlotsLike {
    * Register one contribution; returns its disposer.
    *
    * `inject` is the registrant's business face: the runtime calls it with the
-   * slot's scope parameters and hands the component exactly what it returns.
-   * Omitting it is legal and means "this component receives no business props",
-   * which is why reading one anyway fails at render time rather than here.
+   * slot's scope parameters and hands the component what it returns alongside
+   * the framework shares (including slot-declared hooks bound to `use<Name>`
+   * props). Omitting it is legal and means "this component receives no business
+   * props", which is why reading one anyway fails at render time rather than
+   * here.
    */
   register<P>(options: SlotRegisterOptions, component: ComponentType<P> | ((props: P) => ReactNode)): Disposer
 }
@@ -150,14 +153,6 @@ export interface SidebarRightTabInfo {
 
 /** The framework-bound hook a tab body receives as `useTabInfo`. */
 export type UseSidebarRightTabInfo = () => SidebarRightTabInfo
-
-/**
- * The factory the slot runtime calls to build a tab's `tabInfo` hook.
- *
- * A registration receives it as `hooks.tabInfo` only when its declaration
- * supplies one; the body then calls the returned hook inside a component.
- */
-export type TabInfoFactory = (standard: unknown, context: unknown) => UseSidebarRightTabInfo
 
 /** One workspace row as the client registry projects it. */
 export interface WorkspaceRow {

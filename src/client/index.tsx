@@ -30,7 +30,6 @@ import type { ClientApi } from './api.js'
 import type {
   ClientContext,
   Disposer,
-  TabInfoFactory,
   UseSidebarRightTabInfo,
   WorkspaceSelector,
 } from './contracts.js'
@@ -141,8 +140,9 @@ export function apply(ctx: ClientContext): void {
     'skillre-mind-map tab type',
   )
 
-  // Stage two: the library body, keyed by the type's own id. `children` declares
-  // the tab-info hook the body reads; `inject` supplies this plugin's own face.
+  // Stage two: the library body, keyed by the type's own id. The slot declares
+  // the tab-info hook, which reaches this component as `useTabInfo`; `inject`
+  // supplies this plugin's own face.
   ctx.effect(
     () =>
       ctx.slots.inject(TAB_SLOT, () =>
@@ -152,7 +152,7 @@ export function apply(ctx: ClientContext): void {
             key: TAB_TYPE_ID,
             inject: (sessionId: string) => ({ sessionId }),
           },
-          (props: SessionStandard & { readonly hooks?: { readonly tabInfo?: TabInfoFactory } }) => (
+          (props: SessionStandard & { readonly useTabInfo?: UseSidebarRightTabInfo }) => (
             <LibraryHost
               api={api}
               t={t}
@@ -160,10 +160,9 @@ export function apply(ctx: ClientContext): void {
               sessionId={props.sessionId}
               useWorkspaces={props.useWorkspaces}
               selectPanel={(panelId) => { ctx.layout.selectPanel(panelId) }}
-              // The library reads nothing from tab info today, so a registration
-              // whose hook context is missing must still paint. Reading it
-              // eagerly is what blanked the pane in 0.1.0.
-              useTabInfo={(props.hooks?.tabInfo ?? (() => undefined)) as unknown as UseSidebarRightTabInfo}
+              // A registration whose hook context is missing must still paint.
+              // Reading an absent hook eagerly is what blanked the pane in 0.1.0.
+              useTabInfo={props.useTabInfo ?? ((() => undefined) as unknown as UseSidebarRightTabInfo)}
             />
           ),
         ),
@@ -247,7 +246,7 @@ function LibraryHost(props: {
   readonly useWorkspaces: WorkspaceSelector
   readonly selectPanel: (panelId: string | null) => void
   readonly useTabInfo: UseSidebarRightTabInfo
-}): JSX.Element {
+}): React.JSX.Element {
   const workspaceId = props.useWorkspaces((state) =>
     state.items.find((item) => item.sessionIds.includes(props.sessionId))?.workspaceId,
   )
@@ -280,7 +279,7 @@ function CanvasHost(props: {
   readonly locale: ClientContext['locale']
   readonly selectPanel: (panelId: string | null) => void
   readonly openLibrary: () => void
-}): JSX.Element {
+}): React.JSX.Element {
   const [request, setRequest] = useState<OpenRequest | null>(() => peekOpenRequest())
 
   useEffect(() => {

@@ -148,7 +148,7 @@ function renderLive(
     createdAt: '', updatedAt: '', archived: false,
   } as MindMap))
   let latest: Editor | null = null
-  function Harness(): JSX.Element {
+  function Harness(): React.JSX.Element {
     const editor = useEditor(api, 'ws-a', 'map-1')
     latest = editor
     return <Canvas {...canvasProps(editor)} {...(measureTidy === undefined ? {} : { measureTidy })} />
@@ -267,7 +267,7 @@ describe('the canvas', () => {
       createdAt: '', updatedAt: '', archived: false,
     } as MindMap))
     let latest: Editor | null = null
-    function Harness(): JSX.Element {
+    function Harness(): React.JSX.Element {
       const editor = useEditor(api, 'ws-a', 'map-1')
       latest = editor
       return <Canvas {...canvasProps(editor)} />

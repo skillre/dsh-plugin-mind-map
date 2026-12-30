@@ -38,7 +38,7 @@ export interface ReplyActionProps {
  * @param props - the message identity, API, and copy.
  * @returns the button, and the dialog once opened.
  */
-export function ReplyAction(props: ReplyActionProps): JSX.Element {
+export function ReplyAction(props: ReplyActionProps): React.JSX.Element {
   const { t, api } = props
   const [pending, setPending] = useState<
     | { readonly kind: 'idle' }

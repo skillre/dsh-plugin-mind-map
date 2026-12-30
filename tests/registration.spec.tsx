@@ -9,7 +9,7 @@
  * hands the component, so a missing business face fails here instead.
  */
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { apply } from '../src/client/index.js'
 import type { ClientContext } from '../src/client/contracts.js'
@@ -144,21 +144,21 @@ describe('client registration', () => {
     if (body === undefined) throw new Error('no tab body registration')
 
     // Compose props the way the runtime does: the standard shares, the inject
-    // result, and the hook context the declaration provides.
+    // result, and the slot-declared hook bound to the `useTabInfo` prop.
     const inject = body.options.inject as (sessionId: string) => Record<string, unknown>
+    const tabInfoHook = vi.fn(tabInfo)
     const props = {
       ...standardProps(),
       ...inject('s1'),
-      // The slot runtime evaluates the factory and hands the body the hook
-      // itself; `tabInfo` here is that hook (a function returning the info).
-      hooks: { tabInfo },
+      useTabInfo: tabInfoHook,
     }
-    const Component = body.component as unknown as (input: typeof props) => JSX.Element
+    const Component = body.component as unknown as (input: typeof props) => React.JSX.Element
     render(<Component {...props} />)
 
     // A blank pane is the reported symptom, so the assertion is that real
     // content arrives rather than that nothing threw.
     expect(await screen.findByText('思维导图')).toBeTruthy()
+    expect(tabInfoHook).toHaveBeenCalled()
     await waitFor(() => { expect(screen.getByText('产品发布计划')).toBeTruthy() })
   })
 
@@ -171,7 +171,7 @@ describe('client registration', () => {
     if (body === undefined) throw new Error('no tab body registration')
     const inject = body.options.inject as (sessionId: string) => Record<string, unknown>
     const props = { ...standardProps(), ...inject('s1') }
-    const Component = body.component as unknown as (input: typeof props) => JSX.Element
+    const Component = body.component as unknown as (input: typeof props) => React.JSX.Element
     render(<Component {...props} />)
     expect(await screen.findByText('思维导图')).toBeTruthy()
   })
@@ -182,7 +182,7 @@ describe('client registration', () => {
     const main = captured.find((entry) => entry.slot === 'main')
     if (main === undefined) throw new Error('no main registration')
     const inject = main.options.inject as () => Record<string, unknown>
-    const Component = main.component as unknown as (input: Record<string, unknown>) => JSX.Element
+    const Component = main.component as unknown as (input: Record<string, unknown>) => React.JSX.Element
     render(<Component {...inject()} />)
     // The canvas without a request shows its own empty state, never a crash.
     expect(await screen.findByText('这张导图已不存在。')).toBeTruthy()
@@ -201,7 +201,7 @@ describe('client registration', () => {
     const main = captured.find((entry) => entry.slot === 'main')
     if (main === undefined) throw new Error('no main registration')
     const inject = main.options.inject as () => Record<string, unknown>
-    const Component = main.component as unknown as (input: Record<string, unknown>) => JSX.Element
+    const Component = main.component as unknown as (input: Record<string, unknown>) => React.JSX.Element
     render(<Component {...inject()} />)
     fireEvent.click(screen.getByLabelText('返回导图库'))
     await waitFor(() => { expect(calls).toContain('open:mind-map') })
@@ -216,7 +216,7 @@ describe('client registration', () => {
     if (action === undefined) throw new Error('no reply action registration')
     const inject = action.options.inject as (sessionId: string) => Record<string, unknown>
     const props = { ...standardProps(), ...inject('s1'), messageId: 'msg-1' }
-    const Component = action.component as unknown as (input: typeof props) => JSX.Element
+    const Component = action.component as unknown as (input: typeof props) => React.JSX.Element
     render(<Component {...props} />)
     expect(await screen.findByText('转为导图')).toBeTruthy()
   })

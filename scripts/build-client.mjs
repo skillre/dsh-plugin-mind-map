@@ -9,7 +9,7 @@
  * The envelope's `require` only resolves the browser module table, so a relative
  * `require('./api.js')` would not resolve at runtime. esbuild therefore bundles
  * `src/client/index.tsx` and its relative imports into one CommonJS body,
- * keeping exactly the baseline `react` module external.
+ * keeping the baseline React modules external.
  */
 
 import { build } from 'esbuild'
@@ -31,7 +31,7 @@ const result = await build({
   target: 'es2022',
   // React comes from the browser module table; nothing else may be external,
   // because the envelope cannot resolve a second module.
-  external: ['react', 'react/jsx-runtime'],
+  external: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'],
   write: false,
   logLevel: 'warning',
   legalComments: 'none',

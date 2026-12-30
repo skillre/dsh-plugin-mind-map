@@ -287,7 +287,7 @@ export interface CanvasProps {
  * @param props - the editor state, copy, and navigation.
  * @returns the canvas.
  */
-export function Canvas(props: CanvasProps): JSX.Element {
+export function Canvas(props: CanvasProps): React.JSX.Element {
   const { editor, t } = props
   const state = editor.state
   const [selected, setSelected] = useState<string | null>(null)
@@ -2572,7 +2572,7 @@ function NodeBox(props: {
   readonly measure: NodeMeasure
   readonly scale: number
   readonly onMeasure: (id: string, size: NodeMeasurement) => void
-}): JSX.Element {
+}): React.JSX.Element {
   const { entry, t } = props
   const node = entry.node
   const input = useRef<HTMLTextAreaElement | null>(null)
@@ -2802,7 +2802,7 @@ function DetailDrawer(props: {
   readonly onCancel: () => void
   readonly onRevealSource: ((sessionId: string, messageId: string) => boolean) | undefined
   readonly onClose: () => void
-}): JSX.Element {
+}): React.JSX.Element {
   const { node, t } = props
   const note = props.editing?.kind === 'note' && props.editing.id === node.id ? props.editing.value : node.note
   return (
